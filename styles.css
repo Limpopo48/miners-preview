@@ -2010,3 +2010,12 @@ html {
     font-size: 11px;
   }
 }
+
+/* Unavailable upgrades must not compete with active controls. */
+#power:disabled, .boost .gold:disabled {
+  filter: grayscale(1) brightness(.82);
+  background: linear-gradient(#aaa,#777);
+  border-color: #666;
+  box-shadow: 0 .25rem 0 #484848;
+  cursor: default;
+}

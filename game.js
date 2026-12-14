@@ -76,7 +76,7 @@ const m5=(()=>{
 // unlock level, damage, interval, capacity, reload, travel time, special behaviour
 const specs = [
   ['tap', 'Меч', 1, 5, 0.235, 0, 0, 0, 'Каждый третий взмах наносит двойной урон.'],
-  ['pistol', 'Пистолет', 2, 14, 0.34, 12, 1, 0.13, 'Лёгкий и точный. Целься в золотое кольцо.'],
+  ['pistol', 'Пистолет', 2, 14, 0.34, 12, 1, 0.13, 'Лёгкий и точный. Срывай атаки противника.'],
   ['rifle', 'Автомат', 3, 5, 0.096, 30, 1.22, 0.12, 'Непрерывная очередь, пока держишь палец.'],
   ['shotgun', 'Дробовик', 4, 7, 0.82, 6, 1.58, 0.16, 'Семь дробинок. Направь их в центр цели.'],
   [
@@ -91,7 +91,7 @@ const specs = [
     'Летит по дуге. Взрыв задевает цель даже рядом.',
     'grenade',
   ],
-  ['awp', 'Снайперка', 6, 58, 0.96, 5, 1.58, 0.085, 'В золотом кольце урон утраивается.'],
+  ['awp', 'Снайперка', 6, 58, 0.96, 5, 1.58, 0.085, 'При срыве атаки урон утраивается.'],
   [
     'flamethrower',
     'Огнемёт',
@@ -132,7 +132,7 @@ const specs = [
   ],
   ['tank', 'Танк', 16, 141, 1.92, 3, 3.04, 0.26, 'Прочный корпус вдвое снижает входящий урон.', 'shell'],
   ['sonic', 'Ритм-пушка', 18, 15, 0.26, 32, 1.75, 0.2, 'Каждый четвёртый импульс втрое сильнее.', 'sonic'],
-  ['railgun', 'Рельсотрон', 20, 160, 1.89, 3, 2.5, 0.07, 'Двойной урон при попадании в кольцо.', 'rail'],
+  ['railgun', 'Рельсотрон', 20, 160, 1.89, 3, 2.5, 0.07, 'Двойной урон при срыве атаки.', 'rail'],
   ['thunder', 'Молот грома', 23, 112, 1.32, 5, 2.1, 0.31, 'Сотрясение задерживает ответный удар.', 'hammer'],
 ];
 const budget = (i) => Math.round(20 * 1.41 ** Math.min(24, i));
@@ -157,7 +157,12 @@ const WEAPONS = specs.map(
       ] || '#ffda7c',
   }),
 );
-const weaponById = (id) => WEAPONS.find((w) => w.id === id);
+const weaponById = (id, power = 0) => {
+  const w = WEAPONS.find((w) => w.id === id);
+  if (!w || !power || !w.magazine) return w;
+  return {...w, magazine: w.magazine + Math.floor(w.magazine * 0.25 * Math.min(power, 12)),
+    reload: w.reload * Math.max(0.5, 0.96 ** power)};
+};
 
 return {budget,WEAPONS,weaponById};})();
 const m2=(()=>{
@@ -579,8 +584,8 @@ const pot = (k) =>
 // Each pair of upgrades is priced against the encounter that released it.
 const MAX_POWER = 64;
 const cap = (s) => Math.min(MAX_POWER, (s.kills + 1) * 2);
-const price = (s) => Math.round(pot(Math.floor(s.power / 2)) * (s.power % 2 ? 0.6 : 0.3));
-const damage = (s, id) => weaponById(id).damage * 1.07 ** s.power;
+const price = (s) => Math.max(5, 5 * Math.round(pot(Math.floor(s.power / 2)) * (s.power % 2 ? 0.6 : 0.3) / 5));
+const damage = (s, id) => weaponById(id).damage * 1.10 ** s.power;
 const score = (s) =>
   s.kills * 100 +
   Math.floor(s.kills / 25) * 1500 +
@@ -619,7 +624,7 @@ function today(s, date = day()) {
   return [
     ['Подарок дня', 1, 1],
     ['Победи трёх мобов', d.kills, 3],
-    ['Попади в кольцо 20 раз', d.weak, 20],
+    ['Сорви 20 атак', d.weak, 20],
     ['Используй три оружия', d.used.length, 3],
   ].map(([name, value, goal], i) => ({
     name,
@@ -655,7 +660,7 @@ function upgrade(s) {
 }
 function hit(s, amount, id, weak) {
   if (s.hp <= 0 || !Number.isFinite(amount) || amount <= 0) return null;
-  // Preserve fractions across hits, including the first 7% increase on the sword.
+  // Preserve fractions across hits, including the first 10% increase on the sword.
   const effective = amount + s.remainder;
   const dealt = Math.min(s.hp, Math.max(1, Math.round(effective))),
     before = payout(s.kills, s.hp);
@@ -1387,7 +1392,7 @@ class WeaponSystem {
     else this.aim = null;
   }
   slot(id = this.s.equipped) {
-    return (this.slots[id] ??= { ammo: weaponById(id).magazine, cd: 0, loading: 0, count: 0 });
+    return (this.slots[id] ??= { ammo: weaponById(id, this.s.power).magazine, cd: 0, loading: 0, count: 0 });
   }
   release() {
     this.held = false;
@@ -1410,10 +1415,11 @@ class WeaponSystem {
     this.audio.stopLoops();
   }
   reload() {
-    const w = weaponById(this.s.equipped),
+    const w = weaponById(this.s.equipped, this.s.power),
       slot = this.slot();
     if (slot.loading || slot.ammo >= w.magazine || this.locked) return;
     slot.loading = w.reload;
+    slot.reloadTotal = w.reload;
     this.audio.stopLoops();
     this.audio.play('reload', 0.28);
   }
@@ -1481,12 +1487,11 @@ class WeaponSystem {
     this.kick = Math.max(0, this.kick - dt * 7);
     this.flares = this.flares.filter((f) => (f.life -= dt) > 0);
     for (const p of this.rebounds) {
-      p.life -= dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.vy += 380 * dt;
     }
-    this.rebounds = this.rebounds.filter((p) => p.life > 0);
+    this.rebounds = this.rebounds.filter((p) => p.x > -40 && p.x < this.r.width + 40 && p.y < this.r.height + 40 && !(p.y < -40 && p.vy < 0));
     for (const c of this.casing) {
       c.x += c.vx * dt;
       c.y += c.vy * dt + 0.5 * c.gravity * dt * dt;
@@ -1500,14 +1505,14 @@ class WeaponSystem {
   update(dt) {
     if (this.locked) return;
     const s = this.s,
-      w = weaponById(s.equipped);
+      w = weaponById(s.equipped, s.power);
     this.time += dt;
     this.freeze = Math.max(0, this.freeze - dt);
 
     this.global = Math.max(0, this.global - dt);
     for (const [id, a] of Object.entries(this.slots)) {
       a.cd = Math.max(-dt, a.cd - dt);
-      if (a.loading > 0 && (a.loading = Math.max(0, a.loading - dt)) === 0) a.ammo = weaponById(id).magazine;
+      if (a.loading > 0 && (a.loading = Math.max(0, a.loading - dt)) === 0) a.ammo = weaponById(id, this.s.power).magazine;
     }
     this.updateDebris(dt);
     this.stun = Math.max(0, this.stun - dt);
@@ -1596,7 +1601,7 @@ class WeaponSystem {
     const o = r.muzzlePoint(id, p);
     if (!w.visual || id === 'minigun') {
       if (id !== 'tap') {
-        this.flares.push({ ...o, id, life: 0.07, max: 0.07 });
+        this.flares.push({ ...o, id, angle: Math.atan2(p.y-o.y,p.x-o.x), life: 0.07, max: 0.07 });
         this.eject(id);
       }
     }
@@ -1650,7 +1655,7 @@ class WeaponSystem {
     if (!this.active) this.idleAt = this.time + 10;
     this.active = true;
     const ring = this.ring,
-      weak = Math.hypot(x - ring.x, y - ring.y) <= ring.r + 3;
+      weak = this.incoming && Math.hypot(x - ring.x, y - ring.y) <= ring.r + 3;
     if (['rifle', 'pistol', 'minigun', 'shotgun', 'awp'].includes(id)) {
       const edge = Math.max(
         Math.abs((x - box.x) / box.width - 0.5),
@@ -1797,30 +1802,20 @@ function hitBurst(r, c) {
     k = Math.min(b.width, b.height);
   c.save();
   c.translate(b.x + b.width * 0.55, b.y + b.height * 0.36);
-  c.globalAlpha = 1 - d;
-  if (d < 1) {
-    c.fillStyle = '#ff8927';
-    c.strokeStyle = '#ffed97';
-    c.lineWidth = 2;
-    const a = k * (0.06 + 0.36 * Math.sin(Math.PI * Math.sqrt(d)));
-    c.beginPath();
-    for (let i = 0; i < 20; i++) {
-      const m = a * (i % 2 ? 0.46 : 1);
-      c.lineTo(Math.cos((i * TAU) / 20) * m, Math.sin((i * TAU) / 20) * m);
-    }
-    c.closePath();
-    c.fill();
-    c.stroke();
-    c.fillStyle = '#ffffdb';
-    c.fillRect(-a * 0.25, -a * 0.25, a * 0.5, a * 0.5);
-    for (let i = 0; i < 15; i++) {
-      const theta = (i * TAU) / 15,
-        rad = k * (0.13 + 0.47 * d) * (0.8 + 0.24 * Math.sin(i * 79));
-      c.fillStyle = ['#fff5b4', '#ffcb45', '#ff6534'][i % 3];
-      const p = k * (0.06 - 0.039 * d);
-      c.fillRect(Math.cos(theta) * rad, Math.sin(theta) * rad + k * 0.14 * d * d, p, p);
-    }
+  const grow = 1 - (1 - Math.min(1, t * 1.65)) ** 3, fade = 1 - t;
+  c.globalCompositeOperation = 'lighter';
+  const glow = (x,y,r,stops) => {
+    const g = c.createRadialGradient(x,y,0,x,y,r);
+    for (const [at,color] of stops) g.addColorStop(at,color);
+    c.fillStyle=g; c.beginPath(); c.arc(x,y,r,0,TAU); c.fill();
+  };
+  const radius = k * (0.25 + 0.65 * grow);
+  glow(0,0,radius,[[0,`rgba(255,255,245,${fade})`],[.12,`rgba(255,232,135,${.96*fade})`],[.38,`rgba(255,118,25,${.82*fade})`],[.7,`rgba(190,38,8,${.42*fade})`],[1,'rgba(70,15,5,0)']]);
+  for(let i=0;i<12;i++) {
+    const a=i*TAU/12+Math.sin(i*79)*.16, q=radius*(.55+.45*(.5+.5*Math.sin(i*17)));
+    glow(Math.cos(a)*q*.42,Math.sin(a)*q*.34,q*.58,[[0,`rgba(255,190,58,${.58*fade})`],[.55,`rgba(240,70,18,${.4*fade})`],[1,'rgba(80,15,8,0)']]);
   }
+  c.globalCompositeOperation='source-over';
   c.globalAlpha = clip((1 - t) * 4);
   c.textAlign = 'center';
   c.lineWidth = 4;
@@ -2319,7 +2314,7 @@ class SceneRenderer {
       }
     }
     const sys = this.weaponSystem;
-    if (sys && state.hp > 0) {
+    if (sys && sys.active && sys.incoming && state.hp > 0) {
       const { x: rx, y: ry, r } = sys.ring,
         danger = sys.incoming;
       c.save();
@@ -2367,24 +2362,6 @@ class SceneRenderer {
         c.fillRect(-4 * unit, -4 * unit, 8 * unit, 8 * unit);
         c.fillStyle = '#984011';
         c.fillRect(-3 * unit, -3 * unit, 6 * unit, 6 * unit);
-      } else {
-        c.rotate(this.time * 0.45);
-        for (const [color, line] of [
-          ['#452209cc', 7],
-          ['#ffe05c', 4],
-          ['#fffbd9', 1],
-        ]) {
-          c.strokeStyle = color;
-          c.lineWidth = line * unit;
-          for (let i = 0; i < 4; i++) {
-            c.beginPath();
-            c.arc(0, 0, r, 0.12, 1.45);
-            c.stroke();
-            c.rotate(TAU / 4);
-          }
-        }
-        c.fillStyle = '#ffce38';
-        c.fillRect(-3 * unit, -3 * unit, 6 * unit, 6 * unit);
       }
       c.restore();
     }
@@ -2422,7 +2399,7 @@ class SceneRenderer {
       c.save();
       c.translate(spark.x, spark.y);
       c.rotate(Math.atan2(spark.vy, spark.vx));
-      c.globalAlpha = Math.min(1, spark.life / 0.14);
+      c.globalAlpha = 1;
       c.lineCap = 'round';
       c.strokeStyle = '#ff9e1b';
       c.lineWidth = 3.5;
@@ -2612,10 +2589,10 @@ class SceneRenderer {
       } else {
         const key = b.kind === 'grenade' ? 'grenade' : 'tank-shell',
           im = this.assets.get(key);
-        const sz = b.kind === 'grenade' ? 17 : 27;
+        const sz = b.kind === 'grenade' ? 58 * this.view.scale : 27;
         c.save();
         c.translate(b.x, b.y);
-        c.rotate(Math.atan2(b.vy, b.vx));
+        c.rotate(b.kind === 'grenade' ? b.age * 9 : Math.atan2(b.vy, b.vx));
         if (im) {
           const ih = (sz * im.height) / im.width;
           c.drawImage(im, -sz / 2, -ih / 2, sz, ih);
@@ -2634,10 +2611,17 @@ class SceneRenderer {
       const radius = 32 * this.view.scale;
       if (im) c.drawImage(im, fx.x - radius, fx.y - radius, 2 * radius, 2 * radius);
       else {
-        c.fillStyle = '#ffdc8e';
-        c.beginPath();
-        c.arc(fx.x, fx.y, 13 * alpha, 0, TAU);
-        c.fill();
+        c.save(); c.translate(fx.x,fx.y); c.rotate(f.angle || 0);
+        const size = radius * (0.65 + 0.35 * alpha);
+        c.globalCompositeOperation = 'lighter';
+        c.scale(1.7,0.65);
+        const g=c.createRadialGradient(size*.22,0,0,size*.22,0,size);
+        g.addColorStop(0,'#fffef0'); g.addColorStop(.22,'#fff0a0');
+        g.addColorStop(.55,'rgba(255,135,20,.75)'); g.addColorStop(1,'rgba(255,80,0,0)');
+        c.fillStyle=g; c.fillRect(-size,-size,size*2.3,size*2);
+        c.fillStyle='#fff9ce'; c.beginPath();
+        c.moveTo(-size*.2,0); c.lineTo(size*.25,-size*.24); c.lineTo(size*.95,0);
+        c.lineTo(size*.25,size*.24); c.closePath(); c.fill(); c.restore();
       }
     }
     c.globalAlpha = 1;
@@ -2773,14 +2757,12 @@ class UI {
     this.noticeTimer = null;
   }
   toast(msg) {
-    clearTimeout(this.noticeTimer);
-    put('toast', msg);
-    $('toast').hidden = false;
-    this.noticeTimer = setTimeout(() => ($('toast').hidden = true), 1550);
+    // Temporary: suppress old notification banners until their redesign.
+    $('toast').hidden = true;
   }
   draw() {
     const { s, sys, stage, net, main } = this.g;
-    const w = weaponById(s.equipped),
+    const w = weaponById(s.equipped, s.power),
       a = sys.slot(),
       m = monsterAt(stage),
       hero = minerAtStage(stage).name;
@@ -2850,7 +2832,7 @@ class UI {
     $('stat').classList.toggle('dense', $('stat').textContent.length > 13);
     $('load').classList.toggle('long', $('load').textContent.length >= 8);
     const frac = a.loading
-      ? 1 - a.loading / w.reload
+      ? 1 - a.loading / (a.reloadTotal || w.reload)
       : w.magazine
         ? a.ammo / w.magazine
         : ((a.count % 3) + 1) / 3;
@@ -2864,7 +2846,7 @@ class UI {
       s.practice ? 'В кампанию' : full ? (s.power === MAX_POWER ? 'Максимум' : 'После победы') : fmt(cost),
     );
     $('cost').classList.toggle('long', !full && cost >= 10000);
-    $('power').title = s.practice ? 'Вернуться в кампанию' : 'Урон всего арсенала +7%';
+    $('power').title = s.practice ? 'Вернуться в кампанию' : 'Урон всего арсенала +10%';
     $('power').disabled = !s.practice && (full || cost > s.coins || sys.locked);
   }
   open(tab, focus) {
@@ -2898,7 +2880,7 @@ class UI {
     let html = '';
     if (tab === 'shop') {
       const full = s.power >= cap(s);
-      html = `<div class="boost"><b>Общая сила · ${s.power}</b><span>+7% всему оружию</span>
+      html = `<div class="boost"><b>Общая сила · ${s.power}</b><span>+10% урона · больше боезапас · быстрее перезарядка</span>
       <button data-action="up" class="gold" ${full || s.coins < price(s) ? 'disabled' : ''}>
       ${full ? (s.power === MAX_POWER ? 'Максимум' : 'После победы') : $('power').querySelector('svg').outerHTML + cash(price(s))}</button></div><div class="armory">`;
       for (const w of WEAPONS) {
@@ -3015,7 +2997,7 @@ class UI {
         '</button></div>';
     } else {
       html =
-        '<div class="center"><h2>Как играть</h2><p>Нажми на моба или удерживай для серии ударов. Попади в кольцо, когда появятся четыре пульсирующие метки, чтобы прервать атаку. При потере всех ОЗ герой отдыхает 1,6 секунды.</p><p>Выбери оружие на панели. Нажми на патроны для перезарядки. Каждое улучшение даёт +7% урона всему арсеналу. За каждый бой доступны два новых улучшения до предела силы. Новое оружие открывается бесплатно.</p><p>На клавиатуре — 1–9, R и Esc.</p><p>' +
+        '<div class="center"><h2>Как играть</h2><p>Нажми на моба или удерживай для серии ударов. Попади в кольцо, когда появятся четыре пульсирующие метки, чтобы прервать атаку. При потере всех ОЗ герой отдыхает 1,6 секунды.</p><p>Выбери оружие на панели. Нажми на патроны для перезарядки. Каждое улучшение даёт +10% урона всему арсеналу, увеличивает запас патронов и сокращает перезарядку до установленных пределов. За каждый бой доступны два новых улучшения до предела силы. Новое оружие открывается бесплатно.</p><p>На клавиатуре — 1–9, R и Esc.</p><p>' +
         (g.save.local ? 'Игра сохраняется на устройстве.' : 'Локальное сохранение недоступно.') +
         '</p><button class="gold play" data-action="resume">Продолжить</button></div>';
     }
@@ -3228,7 +3210,7 @@ const { stageOf, maxHP, score, prize }=m9;
 const { monsterAt }=m4;
 const { minerAtStage }=m10;
 const { WeaponSystem }=m11;
-const { WEAPONS }=m5;
+const { WEAPONS, weaponById }=m5;
 const { SceneRenderer }=m14;
 const { UI, $ }=m18;
 const { YandexServices }=m19;
@@ -3316,7 +3298,7 @@ async function advance() {
   if (!practice && g.s.kills < 25) {
     const newly = WEAPONS.find((w) => w.level === g.stage + 1);
     if (newly) {
-      ui.toast('Открыто • ' + newly.name);
+
       document
         .querySelector('#dock [data-equip="' + newly.id + '"]')
         ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -3375,7 +3357,13 @@ function power() {
     g.exit();
     return;
   }
+  const oldPower = g.s.power;
   if (sys.locked || !upgrade(g.s)) return;
+  for (const [id, slot] of Object.entries(sys.slots)) {
+    const before = weaponById(id, oldPower), after = weaponById(id, g.s.power);
+    if (!slot.loading) slot.ammo += after.magazine - before.magazine;
+    else { slot.loading *= after.reload / before.reload; slot.reloadTotal = after.reload; }
+  }
   audio.play('buy');
   persist(false);
   ui.draw();
