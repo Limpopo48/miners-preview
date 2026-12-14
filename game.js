@@ -1,0 +1,3596 @@
+(()=>{
+const m1=(()=>{
+// Original animation 76, atlas coordinates in playback order.
+const BURST = [
+  [1, 769, 128, 128],
+  [261, 769, 128, 128],
+  [131, 769, 128, 128],
+  [1, 513, 128, 128],
+  [261, 513, 128, 128],
+  [131, 513, 128, 128],
+  [1, 261, 128, 128],
+  [261, 257, 128, 128],
+  [131, 257, 128, 128],
+  [1, 131, 128, 128],
+  [261, 1, 128, 128],
+  [131, 1, 128, 128],
+  [1, 1, 128, 128],
+];
+const FPS = 12;
+
+return {BURST,FPS};})();
+const m3=(()=>{
+const asset = (path) => globalThis.__pack?.[path] || path;
+
+return {asset};})();
+const m4=(()=>{
+const records = [
+  ['Зомби', 'zonbe', 'Лес', '01-apple'],
+  ['Эндермен', 'slender', 'Ночь', '02-pearl'],
+  ['Скелет', 'skelet', 'Пустоши', '03-bone'],
+  ['Крипер', 'krip', 'Шахта', '04-slime'],
+  ['Свинозомби', 'svin', 'Нижний мир', '05-gold'],
+  ['Паук', 'spidor', 'Пещеры', '06-web'],
+  ['Гаст', 'gast', 'Лава', '07-magma'],
+  ['Страж', 'strazh', 'Храм', '08-prism'],
+  ['Разбойник', 'razboinik', 'Лагерь', '09-arrow'],
+  ['Голем', 'piglins', 'Бастион', '10-stone'],
+  ['Визер', 'isush', 'Тьма', '11-skull'],
+  ['Варден', 'warden', 'Древний город', '12-horn'],
+  ['Эндер-дракон', 'drag', 'Драконий пик', '13-scale'],
+  ['Йети', 'm14', 'Перевал', '14-snowball'],
+  ['Фредди', 'm15', 'Старая сцена', '15-microphone'],
+  ['Циклоп', 'm16', 'Кристаллы', '16-sapphire'],
+  ['Бабуля', 'm17', 'Крепость', '17-rolling-pin'],
+  ['Крипер', 'krip', 'Реванш', '18-pouch'],
+  ['Эндермен', 'slender', 'Реванш', '19-obsidian'],
+  ['Варден', 'warden', 'Реванш', '20-crystals'],
+  ['Страж', 'strazh', 'Реванш', '21-fish'],
+  ['Визер', 'isush', 'Реванш', '22-rib'],
+  ['Утёнок', 'm23', 'Рудник', '23-feather'],
+  ['Эндер-дракон', 'drag', 'Реванш', '24-egg'],
+  ['Спрингтрап', 'm25', 'Финал', '25-spring'],
+];
+const MONSTERS = records.map(([name, texture, zone, attack], stage) => ({
+  stage,
+  attack,
+  name,
+  texture,
+  // A rematch shares its monster's voice. Stage numbers never select April clips.
+  voice:
+    texture === 'piglins'
+      ? 'golem.mp3'
+      : /^m[0-9]+$/.test(texture)
+        ? 'mob_' + texture.slice(1) + '.mp3'
+        : texture + '.webm',
+  zone,
+  background: 'zone-' + stage,
+  sprite: 'mob-' + stage,
+  animated: stage === 0,
+  boss: [4, 9, 12, 14, 19, 24].includes(stage),
+}));
+const monsterAt = (i) => MONSTERS[i];
+
+return {MONSTERS,monsterAt};})();
+const m5=(()=>{
+// unlock level, damage, interval, capacity, reload, travel time, special behaviour
+const specs = [
+  ['tap', 'Меч', 1, 5, 0.235, 0, 0, 0, 'Каждый третий взмах наносит двойной урон.'],
+  ['pistol', 'Пистолет', 2, 14, 0.34, 12, 1, 0.13, 'Лёгкий и точный. Целься в золотое кольцо.'],
+  ['rifle', 'Автомат', 3, 5, 0.096, 30, 1.22, 0.12, 'Непрерывная очередь, пока держишь палец.'],
+  ['shotgun', 'Дробовик', 4, 7, 0.82, 6, 1.58, 0.16, 'Семь дробинок. Направь их в центр цели.'],
+  [
+    'grenade',
+    'Граната',
+    5,
+    73,
+    1.14,
+    3,
+    1.82,
+    0.57,
+    'Летит по дуге. Взрыв задевает цель даже рядом.',
+    'grenade',
+  ],
+  ['awp', 'Снайперка', 6, 58, 0.96, 5, 1.58, 0.085, 'В золотом кольце урон утраивается.'],
+  [
+    'flamethrower',
+    'Огнемёт',
+    7,
+    4,
+    0.09,
+    80,
+    1.75,
+    0.22,
+    'Поджигает цель. Огонь действует ещё 2 секунды.',
+    'flame',
+  ],
+  ['cryo', 'Криопушка', 8, 13, 0.31, 16, 1.65, 0.22, 'Четвёртый кристалл раскалывает лёд.', 'cryo'],
+  [
+    'sawlauncher',
+    'Дискомёт',
+    9,
+    32,
+    0.87,
+    6,
+    1.8,
+    0.32,
+    'Диск возвращается и задевает цель второй раз.',
+    'disc',
+  ],
+  ['tesla', 'Тесла', 11, 30, 0.47, 12, 1.55, 0.09, 'Каждый третий разряд задерживает атаку врага.', 'tesla'],
+  [
+    'minigun',
+    'Миниган',
+    12,
+    4,
+    0.052,
+    100,
+    2.1,
+    0.105,
+    'Разгоняется за секунду непрерывного огня.',
+    'minigun',
+  ],
+  ['tank', 'Танк', 16, 141, 1.92, 3, 3.04, 0.26, 'Прочный корпус вдвое снижает входящий урон.', 'shell'],
+  ['sonic', 'Ритм-пушка', 18, 15, 0.26, 32, 1.75, 0.2, 'Каждый четвёртый импульс втрое сильнее.', 'sonic'],
+  ['railgun', 'Рельсотрон', 20, 160, 1.89, 3, 2.5, 0.07, 'Двойной урон при попадании в кольцо.', 'rail'],
+  ['thunder', 'Молот грома', 23, 112, 1.32, 5, 2.1, 0.31, 'Сотрясение задерживает ответный удар.', 'hammer'],
+];
+const budget = (i) => Math.round(20 * 1.41 ** Math.min(24, i));
+const WEAPONS = specs.map(
+  ([id, name, level, damage, interval, magazine, reload, flight, desc, type], i) => ({
+    id,
+    name,
+    level,
+    damage,
+    interval,
+    magazine,
+    reload,
+    flight,
+    desc,
+
+    kind: ['shell', 'grenade'].includes(type) ? type : undefined,
+    visual: type,
+    pellets: id === 'shotgun' ? 7 : 1,
+    color:
+      { cryo: '#76ecff', sonic: '#d794ff', tesla: '#74efff', railgun: '#54eaff', flamethrower: '#ff7b12' }[
+        id
+      ] || '#ffda7c',
+  }),
+);
+const weaponById = (id) => WEAPONS.find((w) => w.id === id);
+
+return {budget,WEAPONS,weaponById};})();
+const m2=(()=>{
+const { asset }=m3;
+const { MONSTERS }=m4;
+
+const { WEAPONS }=m5;
+const MANIFEST = Object.freeze(
+  Object.fromEntries([
+    ['diamond-sword', { url: 'assets/ui/diamond-sword.webp' }],
+    ...Array.from({ length: 8 }, (_, i) => [
+      `minigun-frame-${i + 1}`,
+      { url: `assets/special/minigun-frame-${i + 1}.webp` },
+    ]),
+    ...[
+      'flamethrower',
+      'minigun',
+      'minigun-projectile',
+      'minigun-casing',
+      'sawlauncher',
+      'sawlauncher-projectile',
+      'tesla',
+      'tesla-projectile',
+      'cryo',
+      'railgun',
+      'sonic',
+      'thunder',
+    ].map((id) => [id, { url: `assets/special/${id}.webp` }]),
+    ...['grenade', 'tank', 'tank-shell'].map((id) => [id, { url: `assets/heavy/${id}.webp` }]),
+    ...WEAPONS.filter((w) => w.id !== 'tap' && !w.kind && !w.visual).flatMap((w) =>
+      Array.from({ length: 3 }, (_, i) => [
+        `${w.id}-frame-${i}`,
+        { url: `assets/weapons/${w.id}/frame_${i}.webp` },
+      ])
+        .concat([[`${w.id}-muzzle-0`, { url: `assets/weapons/${w.id}/muzzle_0.webp` }]])
+        .concat([
+          [
+            `${w.id}-projectile`,
+            { url: `assets/weapons/${w.id}/${w.id === 'shotgun' ? 'pellet' : 'bullet'}.webp` },
+          ],
+        ]),
+    ),
+    ...WEAPONS.filter((w) => w.id !== 'tap' && !w.kind && !w.visual).map((w) => [
+      `${w.id}-casing`,
+      { url: `assets/weapons/${w.id}/casing.webp` },
+    ]),
+    ['miners-april', { url: 'assets/miners/april.webp' }],
+    ['april-pop', { url: 'assets/fx/april-pop.webp' }],
+    ...MONSTERS.flatMap((m) => [
+      [m.attack, { url: 'assets/attacks/' + m.attack + '.webp' }],
+      [m.background, { url: `assets/zones/level-${String(m.stage + 1).padStart(2, '0')}.webp` }],
+      [m.sprite, { url: `assets/monsters/${m.texture}${m.animated ? '-0' : ''}.webp` }],
+      ...(m.animated ? [[`${m.sprite}-alt`, { url: `assets/monsters/${m.texture}-1.webp` }]] : []),
+    ]),
+  ]),
+);
+class AssetLoader {
+  constructor(manifest = MANIFEST) {
+    this.manifest = manifest;
+    this.images = new Map();
+    this.pending = new Map();
+    this.failures = [];
+  }
+  get(key) {
+    return this.images.get(key) || null;
+  }
+  // At most three decoded scenes stay resident; 25 large backgrounds otherwise waste GPU/RAM.
+  releaseDistantScenes(stage) {
+    for (const m of MONSTERS) {
+      if (Math.abs(m.stage - stage) <= 1) continue;
+      this.images.delete(m.background);
+      this.images.delete(m.sprite);
+      this.images.delete(m.attack);
+      if (m.animated) this.images.delete(`${m.sprite}-alt`);
+    }
+  }
+  load(key) {
+    if (this.images.has(key)) return Promise.resolve(this.images.get(key));
+    if (this.pending.has(key)) return this.pending.get(key);
+    const def = this.manifest[key];
+    if (!def) return Promise.resolve(null);
+    const promise = new Promise((resolve) => {
+      const image = new Image();
+      let finished = false;
+      const finish = (ok) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        image.onload = null;
+        image.onerror = null;
+        if (ok) this.images.set(key, image);
+        else this.failures.push({ key, url: def.url });
+        resolve(ok ? image : null);
+      };
+      const timer = setTimeout(() => finish(false), 12000);
+      image.onload = () => finish(true);
+      image.onerror = () => finish(false);
+      image.decoding = 'async';
+      image.src = asset(def.url);
+      if (image.complete && image.naturalWidth > 0) finish(true);
+    });
+    this.pending.set(key, promise);
+    promise.finally(() => this.pending.delete(key));
+    return promise;
+  }
+  async loadScene(monster) {
+    const keys = [
+      monster.background,
+      monster.sprite,
+      monster.attack,
+      ...(monster.animated ? [`${monster.sprite}-alt`] : []),
+    ];
+    const result = await Promise.all(keys.map((k) => this.load(k)));
+    return {
+      loaded: result.filter(Boolean).length,
+      total: keys.length,
+      failed: keys.filter((_, i) => !result[i]),
+    };
+  }
+  prefetch(monster) {
+    if (monster) {
+      this.load(monster.background);
+      this.load(monster.sprite);
+      this.load(monster.attack);
+    }
+  }
+  loadWeapon(id) {
+    if (id === 'tap') return this.load('diamond-sword');
+    if (
+      ['flamethrower', 'minigun', 'sawlauncher', 'tesla', 'cryo', 'railgun', 'sonic', 'thunder'].includes(id)
+    )
+      return Promise.all(
+        [
+          id,
+          ...(id === 'minigun'
+            ? [
+                'minigun-projectile',
+                'minigun-casing',
+                ...Array.from({ length: 8 }, (_, i) => `minigun-frame-${i + 1}`),
+              ]
+            : id === 'sawlauncher'
+              ? ['sawlauncher-projectile']
+              : id === 'tesla'
+                ? ['tesla-projectile']
+                : []),
+        ].map((k) => this.load(k)),
+      );
+    if (['grenade', 'tank'].includes(id))
+      return Promise.all((id === 'grenade' ? ['grenade'] : ['tank', 'tank-shell']).map((k) => this.load(k)));
+    return Promise.all(
+      Array.from({ length: 3 }, (_, i) => this.load(`${id}-frame-${i}`))
+        .concat(this.load(id + '-muzzle-0'))
+        .concat(this.load(`${id}-projectile`), this.load(`${id}-casing`)),
+    );
+  }
+}
+
+return {MANIFEST,AssetLoader};})();
+const m6=(()=>{
+const { asset }=m3;
+const { monsterAt }=m4;
+
+const samples = {
+  alert: 'alert.mp3',
+  tap: 'hit.webm',
+  pistol: 'pistol_shot.mp3',
+  rifle: 'rifle_shot.mp3',
+  shotgun: 'shotgun_shot.webm',
+  awp: 'awp_shot.mp3',
+  grenade: 'click.webm',
+  grenadeBoom: 'grenade-boom.webm',
+  cryo: 'frost.webm',
+  shatter: 'shatter.mp3',
+  fireworkBoom: 'firework-boom.webm',
+  tank: 'tank-shot.mp3',
+  tankBoom: 'tank-boom.mp3',
+  sonic: 'sonic-shot.webm',
+  sawlauncher: 'sawlauncher-shot.webm',
+  thunder: 'hammer-thunder.mp3',
+  railgun: 'rail-shot.webm',
+  flamethrower: 'flame-loop.mp3',
+  minigun: 'minigun-loop.webm',
+  reload: 'rifle_reload.webm',
+  buy: 'pokypka.webm',
+  burst: 'vzriv.webm',
+  ric4: 'ric4.mp3',
+  ric5: 'ric5.mp3',
+  ric6: 'ric6.mp3',
+};
+const isStream = (id) => id === 'minigun' || id === 'flamethrower';
+const isVoice = (id) => id.startsWith('voice:');
+class AudioBus {
+  constructor() {
+    this.enabled = true;
+    this.cache = new Map();
+    this.loading = new Map();
+    this.nodes = new Set();
+    this.last = {};
+    this.epoch = 0;
+    this.sequence = 0;
+  }
+  prepare() {
+    if (!this.enabled || this.ctx) return;
+    try {
+      const ctx = (this.ctx = new AudioContext());
+      this.mix = ctx.createDynamicsCompressor();
+      this.mix.threshold.value = -10;
+      this.mix.knee.value = 9;
+      this.mix.ratio.value = 5;
+      this.mix.attack.value = 0.004;
+      this.mix.release.value = 0.14;
+      this.mix.connect(ctx.destination);
+      if (this.death) this.load(this.death);
+      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload']) this.load(id);
+    } catch {}
+  }
+  unlock() {
+    if (!this.enabled) return;
+    this.prepare();
+    if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+  load(id) {
+    if (!this.ctx) return;
+    if (this.cache.has(id)) return Promise.resolve(this.cache.get(id));
+    if (this.loading.has(id)) return this.loading.get(id);
+    const name = isVoice(id) ? 'death/' + id.slice(6) : 'audio/' + samples[id];
+    const job = (async () => {
+      try {
+        const response = await fetch(asset('assets/' + name));
+        if (!response.ok) throw Error('Missing audio');
+        const buf = await this.ctx.decodeAudioData(await response.arrayBuffer());
+        this.cache.set(id, buf);
+        return buf;
+      } catch {
+        return null;
+      } finally {
+        this.loading.delete(id);
+      }
+    })();
+    this.loading.set(id, job);
+    return job;
+  }
+  warm(id) {
+    if (!this.ctx) return;
+    if (samples[id]) this.load(id);
+    if (id === 'cryo') this.load('shatter');
+    if (id === 'tank') this.load('fireworkBoom');
+    if (samples[id + 'Boom']) this.load(id + 'Boom');
+    if (['minigun', 'pistol', 'shotgun', 'awp', 'rifle'].includes(id))
+      for (const n of [4, 5, 6]) this.load('ric' + n);
+  }
+  // The alert uses the combat clock so pause, interruptions and slow effects never queue sounds.
+  warning(seconds) {
+    if (seconds == null || !this.enabled || !this.ctx || this.ctx.state !== 'running') {
+      if (this.alertNode) {
+        this.finish(this.alertNode, 0.04);
+        this.alertNode = null;
+      }
+      return;
+    }
+    const buffer = this.cache.get('alert');
+    if (!buffer || seconds >= buffer.duration - 0.015) return;
+    const ctx = this.ctx;
+    if (this.alertNode && Math.abs(ctx.currentTime - this.alertStart - seconds) < 0.125) return;
+    this.warning(null);
+    const n = ctx.createBufferSource();
+    n.buffer = buffer;
+    this.track(n, 'alert', 0.54);
+    this.alertNode = n;
+    this.alertStart = ctx.currentTime - seconds;
+    n.start(ctx.currentTime, seconds);
+  }
+  scene(stage) {
+    this.death = 'voice:' + monsterAt(stage).voice;
+    this.load(this.death);
+    // Release decoded voices away from the active scene. Playing nodes keep their buffer.
+    for (const key of this.cache.keys()) if (isVoice(key) && key !== this.death) this.cache.delete(key);
+  }
+  finish(n, duration = 0.045) {
+    if (n.ending) return;
+    n.ending = true;
+    const t = this.ctx.currentTime;
+    const g = n.vol.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(0, t + duration);
+    n.stop(t + duration + 0.006);
+  }
+  stopLoops() {
+    this.sequence++;
+    for (const n of this.nodes) if (n.loop) this.finish(n, 0.066);
+  }
+  stop() {
+    this.warning(null);
+    this.epoch++;
+    this.sequence++;
+    this.last = {};
+    for (const n of this.nodes) this.finish(n, 0.014);
+  }
+  defeat() {
+    this.warning(null);
+    for (const n of this.nodes) if (isVoice(n.key)) this.finish(n, 0.14);
+    this.play('burst', 0.32);
+    this.play(this.death, 0.58);
+  }
+  ricochet() {
+    const t = this.ctx?.currentTime || 0;
+    if (t - (this.last.ric ?? -1) < 0.23) return;
+    this.last.ric = t;
+    const id = 4 + Math.floor(Math.random() * 3);
+    this.play('ric' + id, [0.42, 0.84, 0.64][id - 4]);
+  }
+  play(id, volume = 0.35, loop = false) {
+    if (!this.enabled || !this.ctx || !id) return;
+    if (id === 'tesla') return this.pulse('tesla', 0.082);
+    const ctx = this.ctx,
+      t = ctx.currentTime;
+    if (loop && Array.from(this.nodes).some((n) => n.key === id && n.loop && !n.ending)) return;
+    if (t - (this.last[id] ?? -10) < 0.026 && !isVoice(id)) return;
+    this.last[id] = t;
+    const buf = this.cache.get(id);
+    if (buf) return this.start(id, buf, volume, loop);
+    const epoch = this.epoch,
+      seq = this.sequence;
+    this.load(id).then((buffer) => {
+      if (epoch !== this.epoch || !this.enabled || (loop && seq !== this.sequence)) return;
+      if (!loop && !isVoice(id) && id !== 'burst' && ctx.currentTime - t > 0.25) return;
+      if (buffer) this.start(id, buffer, volume, loop);
+      else this.pulse('fallback', 0.08);
+    });
+  }
+  track(n, key, level) {
+    const gain = this.ctx.createGain();
+    gain.gain.value = level;
+    n.vol = gain;
+    n.key = key;
+    n.connect(gain);
+    gain.connect(this.mix);
+    this.nodes.add(n);
+    n.onended = () => {
+      this.nodes.delete(n);
+      n.disconnect();
+      gain.disconnect();
+    };
+    return gain.gain;
+  }
+  pulse(id, level) {
+    const ctx = this.ctx,
+      t = ctx.currentTime,
+      n = ctx.createOscillator(),
+      electric = id === 'tesla';
+    n.type = electric ? 'sawtooth' : 'triangle';
+    n.frequency.setValueAtTime(electric ? 125 : 230, t);
+    n.frequency.exponentialRampToValueAtTime(56, t + 0.09);
+    const gain = this.track(n, id, level);
+    gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    n.start(t);
+    n.stop(t + 0.13);
+  }
+  start(id, buf, volume, loop) {
+    const ctx = this.ctx,
+      t = ctx.currentTime;
+    if (loop && Array.from(this.nodes).some((n) => n.key === id && n.loop && !n.ending)) return;
+    if (this.nodes.size > 26 && !isVoice(id) && id !== 'burst') return;
+    const n = ctx.createBufferSource();
+    n.buffer = buf;
+    n.loop = loop;
+    if (isVoice(id)) {
+      // The April clips have substantially different source levels.
+      const level = {
+        'zonbe.webm': 2.4,
+        'skelet.webm': 1.7,
+        'spidor.webm': 3.5,
+        'krip.webm': 2.7,
+        'drag.webm': 0.52,
+        'warden.webm': 0.56,
+        'gast.webm': 0.82,
+      };
+      volume *= level[id.slice(6)] || 1;
+    }
+    const gain = this.track(n, id, volume);
+    if (id === 'rifle') {
+      // The reference clip begins with an isolated report followed by a quiet gap,
+      // then a continuous burst. Play the isolated report for each game event.
+      gain.setValueAtTime(volume, t + 0.266);
+      gain.linearRampToValueAtTime(0, t + 0.34);
+      n.start(t, 0.064, 0.34);
+    } else if (!loop && isStream(id)) {
+      gain.setValueAtTime(volume, t + 0.07);
+      gain.linearRampToValueAtTime(0, t + 0.21);
+      n.start(t, 0, 0.22);
+    } else {
+      // Let one-shots, including the echo of the AWP, reach their natural end.
+      n.start(t, id === 'tap' ? 0.205 : 0);
+    }
+  }
+}
+
+return {AudioBus};})();
+const m9=(()=>{
+const { budget, weaponById }=m5;
+const { monsterAt }=m4;
+const bases = [
+  110, 340, 670, 1080, 2150, 1540, 1860, 2200, 2400, 3950, 2750, 2900, 5300, 3250, 5500, 3660, 4020, 4390,
+  4780, 7320, 5250, 5500, 5950, 6440, 10700,
+];
+const stageOf = (k) => k % 25;
+const lap = (k) => Math.floor(k / 25);
+const maxHP = (k) =>
+  lap(k) === 0
+    ? Math.round(bases[k] * 1.135 ** k)
+    : Math.round(
+        (1750 + bases[stageOf(k)] * 0.85) *
+          1.135 ** Math.min(32, 25 + stageOf(k)) *
+          (1 + Math.min(2, (lap(k) - 1) * 0.19)),
+      );
+const pot = (k) =>
+  budget(stageOf(k)) * (monsterAt(stageOf(k)).boss ? 2 : 1) + (lap(k) ? budget(22) : 0);
+// Each pair of upgrades is priced against the encounter that released it.
+const MAX_POWER = 64;
+const cap = (s) => Math.min(MAX_POWER, (s.kills + 1) * 2);
+const price = (s) => Math.round(pot(Math.floor(s.power / 2)) * (s.power % 2 ? 0.6 : 0.3));
+const damage = (s, id) => weaponById(id).damage * 1.07 ** s.power;
+const score = (s) =>
+  s.kills * 100 +
+  Math.floor(s.kills / 25) * 1500 +
+  [5, 10, 13, 15, 20, 25].filter((i) => i <= stageOf(s.kills)).length * 250;
+const payout = (k, hp) => Math.floor((pot(k) * 0.6 * (maxHP(k) - hp)) / maxHP(k));
+const prize = (s) => Math.max(8, Math.round(pot(s.kills) * 0.24));
+
+return {stageOf,lap,maxHP,pot,MAX_POWER,cap,price,damage,score,payout,prize};})();
+const m8=(()=>{
+const { WEAPONS, weaponById, budget }=m5;
+const { maxHP, pot, payout, price, cap, prize }=m9;
+const day = (now = Date.now()) => Math.floor((now + 10800000) / 86400000);
+function fresh() {
+  return {
+    v: 5,
+    milestones: 0,
+    kills: 0,
+    hp: maxHP(0),
+    coins: 0,
+    power: 0,
+    owned: ['tap'],
+    equipped: 'tap',
+    remainder: 0,
+    hero: 100,
+    sound: true,
+    stamp: 0,
+    tokens: [],
+    noAds: false,
+    daily: { date: 0, claimed: 0, kills: 0, weak: 0, used: [] },
+  };
+}
+function today(s, date = day()) {
+  s.milestones = (s.milestones || 0) | s.daily.claimed;
+  if (date > s.daily.date) s.daily = { ...fresh().daily, date };
+  const d = s.daily;
+  return [
+    ['Подарок дня', 1, 1],
+    ['Победи трёх мобов', d.kills, 3],
+    ['Попади в кольцо 20 раз', d.weak, 20],
+    ['Используй три оружия', d.used.length, 3],
+  ].map(([name, value, goal], i) => ({
+    name,
+    value: Math.min(value, goal),
+    goal,
+    ready: value >= goal,
+    got: !!(d.claimed & (1 << i)),
+    amount: prize(s) * (i ? 2 : 1),
+  }));
+}
+function claim(s, i, date) {
+  const q = today(s, date)[i];
+  if (!q || !q.ready || q.got) return 0;
+  s.daily.claimed |= 1 << i;
+  s.milestones |= 1 << i;
+  s.coins += q.amount;
+  return q.amount;
+}
+function unlock(s) {
+  for (const w of WEAPONS) if (w.level <= s.kills + 1 && !s.owned.includes(w.id)) s.owned.push(w.id);
+  return s;
+}
+function equip(s, id) {
+  if (!weaponById(id) || !s.owned.includes(id)) return false;
+  s.equipped = id;
+  return true;
+}
+function upgrade(s) {
+  if (s.power >= cap(s) || s.coins < price(s)) return false;
+  s.coins -= price(s);
+  s.power++;
+  return true;
+}
+function hit(s, amount, id, weak) {
+  if (s.hp <= 0 || !Number.isFinite(amount) || amount <= 0) return null;
+  // Preserve fractions across hits, including the first 7% increase on the sword.
+  const effective = amount + s.remainder;
+  const dealt = Math.min(s.hp, Math.max(1, Math.round(effective))),
+    before = payout(s.kills, s.hp);
+  s.hp -= dealt;
+  const dead = s.hp === 0;
+  const gain = (dead ? pot(s.kills) : payout(s.kills, s.hp)) - before;
+  s.coins += gain;
+  s.remainder = dead ? 0 : Math.max(-0.5, effective - dealt);
+  if (weak) s.daily.weak++;
+  if (!s.daily.used.includes(id)) s.daily.used.push(id);
+  if (dead) {
+    s.daily.kills++;
+    s.kills++;
+    unlock(s);
+    s.hp = maxHP(s.kills);
+    s.hero = 100;
+  }
+  return { dealt, gain, dead };
+}
+function valid(s) {
+  const int = (v, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && v >= 0 && v <= max;
+  if (
+    !s ||
+    ![3, 4, 5].includes(s.v) ||
+    !int(s.kills, 1e7) ||
+    !int(s.hp, maxHP(s.kills)) ||
+    !s.hp ||
+    !int(s.coins) ||
+    !int(s.power, cap(s)) ||
+    !int(s.stamp) ||
+    !int(s.hero, 100) ||
+    s.hero < 1
+  )
+    return null;
+  const migrate = (id) => (id === 'rpg' || id === 'firework' ? 'cryo' : id);
+  if (s.v < 5 && Array.isArray(s.owned) && Array.isArray(s.daily?.used)) {
+    s = {
+      ...s,
+      owned: [...new Set(s.owned.map(migrate))],
+      equipped: migrate(s.equipped),
+      daily: { ...s.daily, used: [...new Set(s.daily.used.map(migrate))] },
+      milestones: s.daily.claimed,
+    };
+  }
+  const d = s.daily;
+  if (
+    typeof s.sound !== 'boolean' ||
+    s.practice ||
+    !Array.isArray(s.owned) ||
+    !s.owned.every(weaponById) ||
+    !s.owned.includes('tap') ||
+    !s.owned.includes(s.equipped) ||
+    !Array.isArray(s.tokens) ||
+    !s.tokens.every((t) => typeof t === 'string') ||
+    !d ||
+    ![d.date, d.claimed, d.kills, d.weak].every((n) => int(n)) ||
+    !Array.isArray(d.used) ||
+    !d.used.every(weaponById)
+  )
+    return null;
+  if (s.v === 3) {
+    // Migrate on a copy so a previous-format backup can still be read.
+    if (s.power > 32 || s.power > s.kills + 1) return null;
+    s = { ...s, owned: [...s.owned], v: 4, power: s.power * 2, remainder: 0 };
+    for (const [id, n] of Object.entries(s.tuning || {})) {
+      const w = weaponById(migrate(id));
+      if (!w || !int(n, 5)) return null;
+      const base = budget(id === 'firework' ? 13 : Math.max(10, w.level - 1));
+      for (let j = 0; j < n; j++) s.coins += Math.round(base * (1.85 + 1.6 * j));
+    }
+    delete s.tuning;
+    delete s.xp;
+  }
+  if (!Number.isFinite(s.remainder) || Math.abs(s.remainder) > 0.500001 || !int(s.coins)) return null;
+  if (!int(s.milestones, 15) || !int(d.claimed, 15)) return null;
+  s.v = 5;
+  s.milestones |= d.claimed;
+  delete s.masterPractice;
+  return unlock(s);
+}
+
+function progress(s) {
+  const wins = Math.min(25, s.kills),
+    items = WEAPONS.filter((w) => s.owned.includes(w.id)).length;
+  const goals = [0, 1, 2, 3].filter((i) => s.milestones & (1 << i)).length;
+  return {
+    wins,
+    items,
+    goals,
+    percent: Math.floor((100 * (wins + items + goals)) / (25 + WEAPONS.length + 4)),
+  };
+}
+function mastered(s) {
+  return !!s.masterPractice || (s.kills >= 25 && s.milestones === 15 && s.owned.length >= WEAPONS.length);
+}
+
+return {day,fresh,today,claim,unlock,equip,upgrade,hit,valid,progress,mastered};})();
+const m7=(()=>{
+const { fresh, valid }=m8;
+const { maxHP, cap, pot }=m9;
+const { WEAPONS, weaponById }=m5;
+const { MONSTERS }=m4;
+const oldMax = [
+  10, 100, 1000, 1e4, 1e5, 1e6, 1e7, 2e7, 3e7, 5e7, 1e8, 25e7, 1e9, 18e8, 27e8, 4e9, 58e8, 85e8, 12e9, 19e9,
+  24e9, 35e9, 48e9, 65e9, 9e10,
+];
+const hpKeys = [
+  'SaveCurHP',
+  'SaveCurHPs',
+  'skelHP',
+  'kripHPY',
+  'svinHP',
+  'spidHP',
+  'gastHP',
+  'strazhHP',
+  'razboinikHP',
+  'piglinsHP',
+  'isushHP',
+  'burHP',
+  'dragHP',
+];
+function parse(v) {
+  try {
+    return typeof v === 'string' ? JSON.parse(v) : v;
+  } catch {
+    return null;
+  }
+}
+function get(k) {
+  try {
+    const value = localStorage.getItem(k);
+    return parse(value) ?? (k === 'CurrentMob' ? value : null);
+  } catch {
+    return null;
+  }
+}
+function legacy(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const c3 = raw.Money != null && (raw.Tap != null || raw.CurrentMob != null || raw.SaveCurHP != null);
+  let i = raw.stage,
+    hp = raw.hp;
+  if (c3) {
+    const name = String(raw.CurrentMob || '')
+      .toLowerCase()
+      .replace(/[- ]/g, '');
+    i = MONSTERS.slice(0, 13).findIndex(
+      (m) => name && m.name.toLowerCase().replace(/[- ]/g, '').startsWith(name),
+    );
+    if (i < 0) {
+      const ids = [
+        'zonbe',
+        'endermen',
+        'skelet',
+        'krip',
+        'svin',
+        'spidor',
+        'gast',
+        'strazh',
+        'razboinik',
+        'piglins',
+        'isush',
+        'bur',
+        'drag',
+      ];
+      i = Math.max(0, ids.indexOf(name));
+      if (name === 'final') i = 13;
+    }
+    while (i < 13 && Number(raw[hpKeys[i]] ?? -1) === 0) i++;
+    hp = Number(raw[hpKeys[i]] ?? oldMax[i]);
+  } else if (
+    !Number.isInteger(raw.version) ||
+    raw.version < 2 ||
+    raw.version > 8 ||
+    !Number.isInteger(i) ||
+    i < 0 ||
+    i > 24 ||
+    !Number.isFinite(hp) ||
+    (raw.coins === 500000000 && Object.keys(raw.guns || {}).length >= 15)
+  )
+    return null;
+  const s = fresh();
+  s.kills = i + (hp === 0 ? 1 : 0);
+  s.hp = hp > 0 ? Math.max(1, Math.round(maxHP(i) * Math.min(1, hp / oldMax[i]))) : maxHP(s.kills);
+  s.power = Math.min(
+    cap(s),
+    2 *
+      Math.max(
+        0,
+        s.kills - 1,
+        Number(c3 ? Math.floor(Math.log10(Math.max(1, raw.Tap || 1))) : raw.arsenalLevel - 1) || 0,
+      ),
+  );
+  s.coins = Math.round(Math.min(pot(s.kills) * 2, Math.max(0, Number(c3 ? raw.Money : raw.coins) || 0)));
+  s.owned = WEAPONS.filter((w) => w.id === 'tap' || (c3 ? w.level <= s.kills : raw.guns?.[w.id] > 0)).map(
+    (w) => w.id,
+  );
+  if (s.owned.includes(raw.equipped)) s.equipped = raw.equipped;
+  else if (c3) s.equipped = s.owned.at(-1);
+  s.noAds = raw.noAds === true;
+  if (Array.isArray(raw.processedTokens)) s.tokens = raw.processedTokens.filter((t) => typeof t === 'string');
+  return valid(s);
+}
+async function construct() {
+  const name = 'c3-localstorage-j94zzmovqiy';
+  try {
+    if (indexedDB.databases && !(await indexedDB.databases()).some((x) => x.name === name)) return null;
+    return await new Promise((resolve) => {
+      const open = indexedDB.open(name);
+      open.onupgradeneeded = () => open.transaction.abort();
+      open.onerror = open.onblocked = () => resolve(null);
+      open.onsuccess = () => {
+        const db = open.result,
+          k = 'keyvaluepairs';
+        if (!db.objectStoreNames.contains(k)) {
+          db.close();
+          return resolve(null);
+        }
+        const tx = db.transaction(k, 'readonly'),
+          st = tx.objectStore(k),
+          values = {};
+        for (const key of [...hpKeys, 'Money', 'Tap', 'CurrentMob', 'kripHP']) {
+          const req = st.get(key);
+          req.onsuccess = () => (values[key] = req.result);
+        }
+        tx.oncomplete = () => {
+          db.close();
+          values.kripHPY ??= values.kripHP;
+          resolve(legacy(values));
+        };
+        tx.onabort = () => {
+          db.close();
+          resolve(null);
+        };
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+class SaveManager {
+  constructor(service) {
+    this.net = service;
+    this.key = 'mvm3.' + service.uid;
+    this.cloudTask = Promise.resolve(false);
+    this.saved = -1;
+  }
+  async load() {
+    this.key = 'mvm3.' + this.net.uid;
+    // Older builds created the local key before the SDK resolved its user ID.
+    let previous = null;
+    if (this.net.uid !== 'local' && !get(this.key) && !this.net.remote) {
+      const owner = get('mvm3.transfer');
+      if (!owner || owner === this.net.uid) {
+        previous = valid(get('mvm3.local'));
+        if (previous)
+          try {
+            localStorage.setItem('mvm3.transfer', JSON.stringify(this.net.uid));
+          } catch {}
+      }
+    }
+    const local = valid(get(this.key)) || valid(get(this.key + '.bak')) || previous,
+      remote = valid(parse(this.net.remote));
+    // Campaign progress never rolls back. Break ties by the last write.
+    if (local && remote && remote.kills !== local.kills) return remote.kills > local.kills ? remote : local;
+    if (local && remote && local.kills === remote.kills && local.hp !== remote.hp)
+      return local.hp < remote.hp ? local : remote;
+    if (local || remote) return !local || remote?.stamp > local.stamp ? remote : local;
+    let old = legacy(parse(this.net.old));
+    const owner = get('mvm3.transfer');
+    if (!old && (!owner || owner === this.net.uid)) {
+      for (let i = 8; i >= 2 && !old; i--)
+        old =
+          legacy(get('mvm2.stage' + i + '.snapshot')) || legacy(get('mvm2.stage' + i + '.snapshot.backup'));
+      old ??= await Promise.race([construct(), new Promise((r) => setTimeout(() => r(null), 1250))]);
+      if (!old)
+        old = legacy(Object.fromEntries(['Money', 'Tap', 'CurrentMob', ...hpKeys].map((k) => [k, get(k)])));
+      if (old)
+        try {
+          localStorage.setItem('mvm3.transfer', JSON.stringify(this.net.uid));
+        } catch {}
+    }
+    this.migrated = !!old;
+    return old || fresh();
+  }
+  write(s, cloud = false) {
+    const before = s.stamp;
+    s.stamp = 0;
+    const digest = JSON.stringify(s);
+    s.stamp = before;
+    if (this.digest !== digest) {
+      s.stamp = Math.max(before + 1, this.net.now());
+      this.digest = digest;
+      try {
+        const prev = get(this.key);
+        if (valid(prev)) localStorage.setItem(this.key + '.bak', JSON.stringify(prev));
+        localStorage.setItem(this.key, JSON.stringify(s));
+        this.local = true;
+      } catch {
+        this.local = false;
+        this.digest = null;
+      }
+    }
+    if (cloud && this.net.cloud && this.saved !== s.stamp) {
+      const data = JSON.parse(JSON.stringify(s));
+      this.cloudTask = this.cloudTask.then(async () => {
+        if (this.saved >= data.stamp) return true;
+        try {
+          await this.net.push(data);
+          this.saved = data.stamp;
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    }
+    return this.cloudTask;
+  }
+}
+
+return {legacy,SaveManager};})();
+const m10=(()=>{
+// Animation frames follow the order of object 62 in the April Construct export.
+const NAMES = [
+  'Фиксай',
+  'Тумка',
+  'Тутмаус',
+  'МистерБист',
+  'Владус',
+  'Лололошка',
+  'Эдисон',
+  'Юни',
+  'ФиксПлей',
+  'Нубик',
+  'Компот',
+  'Влад А4',
+  'Доомер',
+];
+const FRAMES = [
+  [313, 1, 329, 375],
+  [1, 1, 310, 398],
+  [306, 738, 309, 365],
+  [644, 1, 309, 383],
+  [617, 1025, 299, 374],
+  [1, 1025, 289, 384],
+  [292, 1105, 307, 356],
+  [601, 1537, 273, 339],
+  [637, 513, 310, 370],
+  [1, 1537, 248, 345],
+  [313, 378, 322, 358],
+  [251, 1537, 262, 314],
+  [1, 513, 303, 376],
+];
+
+const MINERS = FRAMES.map((frame, i) => ({
+  name: NAMES[i].toUpperCase(),
+  sprite: 'miners-april',
+  frame,
+  handX: [0.85, 0.85, 0.85, 0.84, 0.85, 0.84, 0.85, 0.84, 0.86, 0.84, 0.85, 0.85, 0.84][i],
+  handY: [0.54, 0.53, 0.49, 0.52, 0.52, 0.53, 0.51, 0.51, 0.53, 0.51, 0.52, 0.52, 0.52][i],
+}));
+const minerAtStage = (i) => MINERS[i === 12 ? 1 : i === 1 ? 12 : i % MINERS.length];
+
+return {NAMES,FRAMES,MINERS,minerAtStage};})();
+const m12=(()=>{
+// Silhouette-safe ring centers, including both idle frames.
+const targets={"zonbe":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.57,0.72],[0.58,0.36]],"slender":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.47,0.7],[0.58,0.36]],"skelet":[[0.49,0.29],[0.63,0.61],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"krip":[[0.49,0.28],[0.63,0.62],[0.36,0.45],[0.48,0.67],[0.46,0.38]],"svin":[[0.49,0.29],[0.59,0.61],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"spidor":[[0.51,0.49],[0.63,0.63],[0.41,0.52],[0.5,0.72],[0.72,0.44]],"gast":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"strazh":[[0.49,0.3],[0.6,0.63],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"razboinik":[[0.49,0.29],[0.63,0.63],[0.4,0.45],[0.54,0.73],[0.58,0.36]],"piglins":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.53,0.69],[0.58,0.36]],"isush":[[0.49,0.3],[0.48,0.63],[0.36,0.44],[0.5,0.53],[0.58,0.36]],"warden":[[0.49,0.43],[0.63,0.63],[0.39,0.43],[0.5,0.72],[0.59,0.46]],"drag":[[0.53,0.31],[0.53,0.62],[0.36,0.45],[0.5,0.72],[0.48,0.4]],"m14":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.51,0.69],[0.58,0.36]],"m15":[[0.49,0.29],[0.63,0.63],[0.36,0.46],[0.54,0.72],[0.58,0.36]],"m16":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"m17":[[0.49,0.29],[0.63,0.63],[0.39,0.46],[0.5,0.72],[0.58,0.36]],"m23":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"m25":[[0.49,0.29],[0.6,0.6],[0.37,0.46],[0.51,0.72],[0.58,0.36]]};
+
+return {targets};})();
+const m13=(()=>{
+/** Lightweight fixed-cap 2D fragments for Minecraft-style mobs. No gore, no full physics engine.
+ * Fragments are source-rects of the original texture, so effects still match every mob art. */
+const TAU = Math.PI * 2;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function closestRectDistance(x, y, r) {
+  const px = clamp(x, r.x, r.x + r.width),
+    py = clamp(y, r.y, r.y + r.height);
+  return Math.hypot(x - px, y - py);
+}
+function blastDamage(base, x, y, radius, rect) {
+  if (!Number.isSafeInteger(base) || base < 1 || !Number.isFinite(radius) || radius <= 0) return 0;
+  const d = closestRectDistance(x, y, rect);
+  if (d > radius) return 0;
+  // Full damage at the surface, graceful falloff for nearby hits.
+  return Math.max(1, Math.floor(base * (0.32 + 0.68 * Math.pow(1 - d / radius, 0.7))));
+}
+class MonsterPhysics {
+  constructor() {
+    this.pieces = [];
+    this.pixelCache = new WeakMap();
+    this.waves = [];
+    this.smoke = [];
+    this.blasts = [];
+    this.shrapnel = [];
+    this.offsetX = 0;
+    this.offsetY = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.rot = 0;
+    this.rv = 0;
+    this.dead = false;
+  }
+  clear() {
+    this.pieces.length = 0;
+    this.waves.length = 0;
+    this.smoke.length = 0;
+    this.blasts.length = 0;
+    this.shrapnel.length = 0;
+    this.offsetX = this.offsetY = this.vx = this.vy = this.rot = this.rv = 0;
+    this.dead = false;
+  }
+  trail(x, y, color = '#c1c8a9') {
+    if (this.smoke.length >= 60) this.smoke.shift();
+    this.smoke.push({
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 30,
+      vy: -25 - Math.random() * 20,
+      r: 3 + Math.random() * 5,
+      ttl: 0.3,
+      max: 0.3,
+      color,
+    });
+  }
+  hit({ x, y, rect, image, killed = false, blast = 0, radius = 0, force = 1 }) {
+    const cx = rect.x + rect.width / 2,
+      cy = rect.y + rect.height / 2;
+    const dx = cx - x,
+      dy = cy - y,
+      length = Math.max(25, Math.hypot(dx, dy));
+    this.vx = clamp(this.vx + (dx / length) * force * 75, -170, 170);
+    this.vy = clamp(this.vy + (dy / length) * force * 60, -115, 115);
+    this.rv = clamp(this.rv + (x > cx ? -0.7 : 0.7) * force, -2.4, 2.4);
+    if (blast && !killed) this.visualExplosion(x, y, radius || 150, blast);
+
+    if (!killed) this.chip(rect, image, x, y, force);
+    if (killed) {
+      this.explodeChunks(rect, image, x, y, force);
+      this.dead = true;
+      this.visualExplosion(x, y, radius || 130, Math.max(blast, 18000));
+    }
+  }
+  visualExplosion(x, y, radius = 150, energy = 1) {
+    // Adapted from the FNAF weapon_pack explosion approach: overlapping flash lobes,
+    // shockwave, fast fragments and expanding dark smoke rather than flat circles.
+    const power = clamp(radius / 180, 0.7, 1.5);
+    const lobes = Array.from({ length: 9 }, (_, i) => ({
+      a: (i / 9) * TAU + (Math.random() - 0.5) * 0.38,
+      r: 0.52 + Math.random() * 0.51,
+      s: 0.7 + Math.random() * 0.55,
+    }));
+    this.blasts.push({ x, y, radius, ttl: 0.64, max: 0.64, lobes });
+    this.blasts = this.blasts.slice(-3);
+    this.waves.push({ x, y, r: 0, radius, ttl: 0.44, max: 0.44 });
+    this.waves = this.waves.slice(-4);
+    for (let i = 0; i < 23; i++) {
+      const a = Math.random() * TAU,
+        s = (130 + Math.random() * 410) * power;
+      this.shrapnel.push({
+        x,
+        y,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s,
+        rot: Math.random() * TAU,
+        rv: (Math.random() - 0.5) * 24,
+        life: 0.23 + Math.random() * 0.4,
+        max: 0.63,
+        id: i % 3,
+      });
+    }
+    if (this.shrapnel.length > 75) this.shrapnel = this.shrapnel.slice(-75);
+    for (let i = 0; i < 19; i++) {
+      const a = Math.random() * TAU,
+        s = 26 + Math.random() * 100;
+      if (this.smoke.length >= 80) this.smoke.shift();
+      const max = 0.7 + Math.random() * 0.58;
+      this.smoke.push({
+        x: x + (Math.random() - 0.5) * 30,
+        y: y + (Math.random() - 0.5) * 30,
+        vx: Math.cos(a) * s,
+        vy: Math.sin(a) * s - 70,
+        r: 13 + Math.random() * 21,
+        ttl: max,
+        max,
+        color: i % 3 === 0 ? '#88817d' : '#4f4a48',
+      });
+    }
+  }
+  pushPiece(piece) {
+    if (this.pieces.length >= 180) this.pieces.shift();
+    this.pieces.push(piece);
+  }
+  chip(r, image, x, y, force) {
+    if (!image) return;
+    let pixels = this.pixelCache.get(image);
+    if (!pixels) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d', {willReadFrequently:true});
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(image, 0, 0, 64, 64);
+      const data = ctx.getImageData(0, 0, 64, 64).data;
+      pixels = [];
+      for (let j=0;j<64;j++) for(let i=0;i<64;i++) {
+        const k=(j*64+i)*4;
+        if(data[k+3]>230) pixels.push({u:i/63,v:j/63,color:`rgb(${data[k]},${data[k+1]},${data[k+2]})`,light:Math.min(data[k],data[k+1],data[k+2])});
+      }
+      // Avoid white sticker outlines where the sprite has darker interior pixels.
+      const interior=pixels.filter(p=>p.light<220);
+      if(interior.length>pixels.length*0.15) pixels=interior;
+      this.pixelCache.set(image,pixels);
+    }
+    if(!pixels.length) return;
+    const u=(x-r.x)/r.width,v=(y-r.y)/r.height;
+    const nearby=pixels.filter(p=>Math.hypot(p.u-u,p.v-v)<0.20);
+    const pool=nearby.length?nearby:pixels;
+    const scale=clamp(r.height/320,0.65,1.5);
+    for(let i=0;i<(force>1?18:9);i++) {
+      const p=pool[Math.floor(Math.random()*pool.length)], size=(4+Math.random()*7)*scale;
+      const angle=Math.random()*TAU, speed=(75+Math.random()*170)*scale*force;
+      this.pushPiece({color:p.color,x:r.x+p.u*r.width,y:r.y+p.v*r.height,w:size,h:size*(i%3===0?0.65:1),vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed-85*scale,rv:(Math.random()-.5)*12,rot:0,life:.45+Math.random()*.35,bounces:0});
+    }
+  }
+  explodeChunks(r, image, x, y, force) {
+    if (!image) return;
+    const nx = clamp(Math.round((r.width / r.height) * 8), 4, 9),
+      ny = 8,
+      w = r.width / nx,
+      h = r.height / ny,
+      sw = image.width / nx,
+      sh = image.height / ny;
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const px = r.x + i * w,
+          py = r.y + j * h,
+          a = Math.atan2(py + h / 2 - y, px + w / 2 - x),
+          v = (95 + Math.random() * 180) * Math.min(1.35, force);
+        this.pushPiece({
+          image,
+          x: px,
+          y: py,
+          w,
+          h,
+          sx: i * sw,
+          sy: j * sh,
+          sw,
+          sh,
+          vx: Math.cos(a) * v,
+          vy: Math.sin(a) * v - 105,
+          rv: Math.random() * 10 - 5,
+          rot: 0,
+          life: 0.52 + Math.random() * 0.38,
+          bounces: 0,
+        });
+      }
+  }
+  update(dt, width, height, ground = height * 0.88) {
+    // Exponential damping approximates a weakly sprung body without unstable integration.
+    this.offsetX = clamp(this.offsetX + this.vx * dt, -24, 24);
+    this.offsetY = clamp(this.offsetY + this.vy * dt, -18, 18);
+    this.vx += (this.offsetX * -54 - this.vx * 12) * dt;
+    this.vy += (this.offsetY * -54 - this.vy * 12) * dt;
+    this.rot = clamp(this.rot + this.rv * dt, -0.14, 0.14);
+    this.rv += (-this.rot * 50 - this.rv * 12) * dt;
+    for (const piece of this.pieces) {
+      piece.life -= dt;
+      piece.vy += 650 * dt;
+      piece.x += piece.vx * dt;
+      piece.y += piece.vy * dt;
+      piece.rot += piece.rv * dt;
+      piece.vx *= Math.exp(-0.35 * dt);
+      if (piece.y + piece.h >= ground && piece.vy > 0) {
+        piece.y = ground - piece.h;
+        piece.vy *= -0.36;
+        piece.vx *= 0.76;
+        piece.rv *= 0.72;
+        piece.bounces++;
+      }
+      if (piece.x < 0) {
+        piece.x = 0;
+        piece.vx = Math.abs(piece.vx) * 0.52;
+      }
+      if (piece.x + piece.w > width) {
+        piece.x = width - piece.w;
+        piece.vx = -Math.abs(piece.vx) * 0.52;
+      }
+    }
+    this.pieces = this.pieces.filter((p) => p.life > 0 && p.bounces < 7);
+    for (const wave of this.waves) {
+      wave.ttl -= dt;
+      wave.r = wave.radius * (1 - wave.ttl / wave.max);
+    }
+    this.waves = this.waves.filter((w) => w.ttl > 0);
+    for (const s of this.smoke) {
+      s.ttl -= dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.vx *= Math.exp(-2 * dt);
+      s.vy -= 20 * dt;
+      s.r += dt * 12;
+    }
+    this.smoke = this.smoke.filter((s) => s.ttl > 0);
+    for (const b of this.blasts) b.ttl -= dt;
+    this.blasts = this.blasts.filter((b) => b.ttl > 0);
+    for (const k of this.shrapnel) {
+      k.life -= dt;
+      k.x += k.vx * dt;
+      k.y += k.vy * dt;
+      k.vx *= Math.exp(-3 * dt);
+      k.vy += 480 * dt;
+      k.rot += k.rv * dt;
+    }
+    this.shrapnel = this.shrapnel.filter((k) => k.life > 0);
+  }
+  draw(c) {
+    c.save();
+    for (const p of this.pieces) {
+      const alpha = clamp(p.life / 0.38, 0, 1);
+      c.save();
+      c.globalAlpha = alpha;
+      c.translate(p.x + p.w / 2, p.y + p.h / 2);
+      c.rotate(p.rot);
+      if (p.image) {
+        c.drawImage(p.image, p.sx, p.sy, p.sw, p.sh, -p.w / 2, -p.h / 2, p.w, p.h);
+      } else {
+        c.fillStyle = p.color || '#7bb69b';
+        c.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      }
+      c.restore();
+    }
+    c.globalCompositeOperation = 'lighter';
+    for (const b of this.blasts) {
+      const life = 1 - b.ttl / b.max,
+        fade = clamp(b.ttl / 0.25, 0, 1);
+      const scale = b.radius * (0.12 + life * 0.57);
+      c.globalAlpha = fade * 0.75;
+      const glow = c.createRadialGradient(b.x, b.y, 0, b.x, b.y, scale);
+      glow.addColorStop(0, '#fffbd0');
+      glow.addColorStop(0.22, '#ffe68e');
+      glow.addColorStop(0.52, '#ff9521');
+      glow.addColorStop(1, 'rgba(255,76,10,0)');
+      c.fillStyle = glow;
+      c.beginPath();
+      c.arc(b.x, b.y, scale, 0, TAU);
+      c.fill();
+      for (const l of b.lobes) {
+        const d = scale * l.r * 0.63,
+          r = scale * l.s * 0.26;
+        c.globalAlpha = fade * 0.68;
+        c.fillStyle = life < 0.18 ? '#ffe29a' : life < 0.36 ? '#ff8b2a' : '#8d3521';
+        c.beginPath();
+        c.arc(b.x + Math.cos(l.a) * d, b.y + Math.sin(l.a) * d, r, 0, TAU);
+        c.fill();
+      }
+    }
+    for (const k of this.shrapnel) {
+      c.globalAlpha = clamp(k.life / k.max, 0, 1);
+      c.save();
+      c.translate(k.x, k.y);
+      c.rotate(k.rot);
+      c.fillStyle = k.id === 0 ? '#ffe2a4' : k.id === 1 ? '#ff9f35' : '#f7d064';
+      c.fillRect(-2.2, -5.3, 4.4, 10.6);
+      c.restore();
+    }
+
+    for (const wave of this.waves) {
+      c.globalAlpha = clamp(wave.ttl / wave.max, 0, 1) * 0.7;
+      c.strokeStyle = '#ffd48b';
+      c.lineWidth = 8 * (wave.ttl / wave.max) + 1;
+      c.beginPath();
+      c.arc(wave.x, wave.y, Math.max(0, wave.r), 0, TAU);
+      c.stroke();
+    }
+    c.globalCompositeOperation = 'source-over';
+    for (const s of this.smoke) {
+      c.globalAlpha = clamp(s.ttl / s.max, 0, 1) * 0.55;
+      c.fillStyle = s.color;
+      c.beginPath();
+      c.arc(s.x, s.y, s.r, 0, TAU);
+      c.fill();
+    }
+    c.restore();
+  }
+}
+
+return {closestRectDistance,blastDamage,MonsterPhysics};})();
+const m11=(()=>{
+const { targets }=m12;
+const { weaponById }=m5;
+const { damage, stageOf }=m9;
+const { hit, mastered }=m8;
+const { monsterAt }=m4;
+const { closestRectDistance }=m13;
+const clamp = (v, l, h) => Math.max(l, Math.min(h, v));
+const FLIGHT_SECONDS = 2.143125;
+class WeaponSystem {
+  constructor(renderer, audio, onKill) {
+    Object.assign(this, { r: renderer, audio, onKill, slots: {}, aim: null, held: false });
+    this.start();
+  }
+  start() {
+    Object.assign(this, {
+      time: 0,
+      spin: 0,
+      kick: 0,
+      stun: 0,
+      attack: this.nextDelay(),
+      frost: 0,
+      freeze: 0,
+      throwSeed: Math.random(),
+      delay: 0,
+      active: false,
+      step: 0,
+      idleAt: 10,
+      bullets: [],
+      flares: [],
+      casing: this.casing || [],
+      rebounds: [],
+      glance: 0,
+      lastBounce: -1,
+      echoes: [],
+      burn: 0,
+      burnTick: 0,
+      locked: false,
+      buffer: 0,
+      global: 0,
+    });
+    this.slots = {};
+    if (this.held) this.aim = this.r.center;
+    else this.aim = null;
+  }
+  slot(id = this.s.equipped) {
+    return (this.slots[id] ??= { ammo: weaponById(id).magazine, cd: 0, loading: 0, count: 0 });
+  }
+  release() {
+    this.held = false;
+    this.buffer = 0;
+    this.spin = 0;
+    this.audio.stopLoops();
+  }
+  press(p) {
+    this.aim = p;
+    this.held = true;
+    // Every discrete sword press counts, even between simulation ticks.
+    if (this.s?.equipped === 'tap' && !this.locked && !this.stun) {
+      this.fire(weaponById('tap'));
+      this.buffer = 0;
+    } else this.buffer = 0.16;
+  }
+  lift() {
+    this.held = false;
+    this.spin = 0;
+    this.audio.stopLoops();
+  }
+  reload() {
+    const w = weaponById(this.s.equipped),
+      slot = this.slot();
+    if (slot.loading || slot.ammo >= w.magazine || this.locked) return;
+    slot.loading = w.reload;
+    this.audio.stopLoops();
+    this.audio.play('reload', 0.28);
+  }
+  nextDelay() {
+    const boss = this.s && monsterAt(stageOf(this.s.kills)).boss;
+    return (boss ? 10 : 12) + Math.random() * 2;
+  }
+  get incoming() {
+    return this.attack <= FLIGHT_SECONDS;
+  }
+  get alertTime() {
+    return this.active && this.incoming && !this.locked ? FLIGHT_SECONDS - this.attack : null;
+  }
+  get flightProgress() {
+    return clamp(1 - this.attack / FLIGHT_SECONDS, 0, 1);
+  }
+  get ring() {
+    const b = this.r.monsterRect;
+    const index = stageOf(this.s.kills);
+    const [u, v] = targets[monsterAt(index).texture][(this.step + index) % 5];
+    return {
+      x: b.x + u * b.width,
+      y: b.y + v * b.height,
+      r: clamp(
+        Math.min(b.height * 0.099, b.width * 0.21),
+        Math.max(11, 17 * (this.r.view?.scale || 1)),
+        39 * (this.r.view?.scale || 1),
+      ),
+    };
+  }
+  eject(id) {
+    const r = this.r,
+      hand = r.weaponPose?.(id, this.aim ?? r.center)?.hand || r.weaponHandPoint();
+    const scale = clamp(Math.min(r.width || 1280, r.height * 1.8) / 1150, 0.54, 1.08);
+    const size = (id === 'minigun' ? 30 : id === 'shotgun' ? 27 : 20) * scale;
+    this.casing.push({
+      id,
+      x: hand.x,
+      y: hand.y,
+      vx: -(66 + Math.random() * 113) * scale,
+      vy: -(86 + Math.random() * 120) * scale,
+      gravity: 880 * scale,
+      size,
+      rot: Math.random() * 3,
+      spin: 6 + Math.random() * 10,
+    });
+    if (this.casing.length > 100) this.casing.shift();
+  }
+  rebound(b, box) {
+    if (this.time - (this.lastBounce ?? -1) < 0.075) return;
+    this.lastBounce = this.time;
+    this.audio.ricochet?.();
+    const away = b.x < box.x + box.width * 0.5 ? -1 : 1,
+      up = b.y < box.y + box.height * 0.52 ? -1 : 1;
+    const speed = clamp(this.r.height * 1.13, 340, 990);
+    this.rebounds.push({
+      x: b.x,
+      y: b.y,
+      vx: away * speed * (0.38 + Math.random() * 0.38),
+      vy: up * speed * 0.84,
+      life: 0.34,
+    });
+  }
+  updateDebris(dt) {
+    this.kick = Math.max(0, this.kick - dt * 7);
+    this.flares = this.flares.filter((f) => (f.life -= dt) > 0);
+    for (const p of this.rebounds) {
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 380 * dt;
+    }
+    this.rebounds = this.rebounds.filter((p) => p.life > 0);
+    for (const c of this.casing) {
+      c.x += c.vx * dt;
+      c.y += c.vy * dt + 0.5 * c.gravity * dt * dt;
+      c.vy += c.gravity * dt;
+      c.rot += c.spin * dt;
+    }
+    this.casing = this.casing.filter(
+      (c) => c.y - c.size < this.r.height && c.x + c.size > 0 && c.x - c.size < this.r.width,
+    );
+  }
+  update(dt) {
+    if (this.locked) return;
+    const s = this.s,
+      w = weaponById(s.equipped);
+    this.time += dt;
+    this.freeze = Math.max(0, this.freeze - dt);
+
+    this.global = Math.max(0, this.global - dt);
+    for (const [id, a] of Object.entries(this.slots)) {
+      a.cd = Math.max(-dt, a.cd - dt);
+      if (a.loading > 0 && (a.loading = Math.max(0, a.loading - dt)) === 0) a.ammo = weaponById(id).magazine;
+    }
+    this.updateDebris(dt);
+    this.stun = Math.max(0, this.stun - dt);
+
+    const boss = monsterAt(stageOf(s.kills)).boss;
+    if (this.active && !this.stun && !s.practice) {
+      const prev = this.attack;
+      this.attack -= dt;
+      if (prev > FLIGHT_SECONDS && this.incoming) {
+        this.throwSeed = Math.random();
+        this.step++;
+      }
+      if (this.attack <= 0) {
+        const hurt = Math.ceil((boss ? 32 : 21) / (s.equipped === 'tank' ? 2 : 1));
+        s.hero -= hurt;
+        this.r.minerHit(hurt);
+        this.attack = this.nextDelay() + this.delay;
+        this.delay = 0;
+        if (s.hero <= 0) {
+          s.hero = 100;
+          this.stun = 1.6;
+
+          this.audio.stopLoops();
+        }
+      }
+      if (this.time >= this.idleAt) {
+        this.idleAt = this.time + 18;
+        if (s.hp > 0 && this.attack > 4 && this.attack < 9) this.audio.play(this.audio.death, 0.2);
+      }
+    }
+    if (this.held && w.id === 'minigun' && !this.slot().loading) this.spin = Math.min(1, this.spin + dt);
+    else this.spin = 0;
+    if (
+      (this.held || this.buffer > 0) &&
+      !this.stun &&
+      !this.global &&
+      this.slot().cd <= 0 &&
+      !this.slot().loading
+    ) {
+      this.fire(w);
+      this.buffer = 0;
+    }
+    this.buffer = Math.max(0, this.buffer - dt);
+    for (const b of this.bullets) {
+      if (this.locked) return;
+      b.age += dt;
+      const t = Math.min(1, b.age / b.duration);
+      b.prevX = b.x;
+      b.prevY = b.y;
+      b.x = b.ox + (b.tx - b.ox) * t;
+      b.y = b.oy + (b.ty - b.oy) * t - b.arc * 4 * t * (1 - t);
+      b.vx = b.x - b.prevX;
+      b.vy = b.y - b.prevY;
+      if (b.kind === 'rocket' && Math.floor(b.age * 34) !== Math.floor((b.age - dt) * 34))
+        this.r.physics.trail(b.x, b.y);
+      if (t >= 1) this.land(b);
+    }
+    this.bullets = this.bullets.filter((b) => b.age < b.duration);
+    for (const e of this.echoes)
+      if ((e.wait -= dt) <= 0 && !this.locked) this.apply(e.id, e.power, e.x, e.y, false);
+    this.echoes = this.echoes.filter((e) => e.wait > 0);
+    if (this.burn > 0 && !this.locked) {
+      this.burn -= dt;
+      this.burnTick -= dt;
+      if (this.burnTick <= 0) {
+        this.burnTick += 0.4;
+        const { x, y } = this.r.center;
+        this.apply('flamethrower', damage(s, 'flamethrower') * 1.35, x, y, false);
+      }
+    }
+  }
+  fire(w) {
+    const id = w.id,
+      a = this.slot(),
+      r = this.r,
+      p = this.aim || r.center;
+    a.cd = w.interval + Math.min(0, a.cd) + (id === 'minigun' ? 0.092 * (1 - this.spin) : 0);
+    a.count++;
+    this.global = 0.033;
+    this.kick = 1;
+    let power = damage(this.s, id);
+    if (id === 'tap' && a.count % 3 === 0) power *= 2;
+    if (id === 'sonic' && a.count % 4 === 0) power *= 3;
+    const loop = ['flamethrower', 'minigun'].includes(id) && this.held;
+    this.audio.play(id, id === 'minigun' ? 0.19 : 0.36, loop);
+    const o = r.muzzlePoint(id, p);
+    if (!w.visual || id === 'minigun') {
+      if (id !== 'tap') {
+        this.flares.push({ ...o, id, life: 0.07, max: 0.07 });
+        this.eject(id);
+      }
+    }
+    const b = r.monsterRect,
+      scale = Math.min(b.width, b.height);
+    for (let i = 0; i < w.pellets; i++) {
+      const k = (i * Math.PI) / 3,
+        spread = i
+          ? scale * 0.23
+          : id === 'minigun'
+            ? scale * 0.11
+            : id === 'flamethrower'
+              ? scale * 0.08
+              : 0;
+      const tx = p.x + spread * (i ? Math.cos(k) : Math.random() - 0.5),
+        ty = p.y + spread * (i ? Math.sin(k) : Math.random() - 0.5);
+      const proj = {
+        id,
+        kind: w.kind || 'bullet',
+        color: w.color,
+        x: o.x,
+        y: o.y,
+        ox: o.x,
+        oy: o.y,
+        tx,
+        ty,
+        age: 0,
+        duration: w.flight + i * 0.006,
+        arc: id === 'grenade' ? r.height * 0.22 : 0,
+        power,
+        count: a.count,
+      };
+      if (id === 'tap') this.land({ ...proj, x: tx, y: ty });
+      else this.bullets.push(proj);
+    }
+    if (w.magazine && --a.ammo === 0) this.reload();
+  }
+  land(b) {
+    if (this.locked || b.back) return;
+    const { x, y, id } = b,
+      w = weaponById(id),
+      r = this.r,
+      box = r.monsterRect;
+    const radius = w.kind ? clamp(box.height * 0.44, 54, 164) : 0;
+    const dist = closestRectDistance(x, y, box);
+    if (radius) this.audio.play(id + 'Boom', 0.41);
+    if (dist > (radius || Math.max(9, Math.min(20, box.width * 0.1)))) {
+      if (radius) r.explosion(x, y, radius);
+      return;
+    }
+    if (!this.active) this.idleAt = this.time + 10;
+    this.active = true;
+    const ring = this.ring,
+      weak = Math.hypot(x - ring.x, y - ring.y) <= ring.r + 3;
+    if (['rifle', 'pistol', 'minigun', 'shotgun', 'awp'].includes(id)) {
+      const edge = Math.max(
+        Math.abs((x - box.x) / box.width - 0.5),
+        Math.abs((y - box.y) / box.height - 0.5),
+      );
+      if (!weak && (edge > 0.34 || ++this.glance % 5 === 0)) this.rebound(b, box);
+    }
+    const factor = weak ? (id === 'awp' ? 3 : id === 'railgun' ? 2 : 1.75) : 1;
+    let power = b.power * factor * (radius ? 1 - (0.6 * dist) / radius : 1);
+    if (weak && this.incoming) {
+      this.attack = this.nextDelay() + this.delay;
+      this.delay = 0;
+
+      this.step++;
+
+      this.s.hero = Math.min(100, this.s.hero + 5);
+    }
+    if (id === 'flamethrower') this.burn = 2;
+    if (id === 'thunder' || (id === 'tesla' && b.count % 3 === 0)) {
+      // Delays affect the next windup. An ongoing audio cue always plays once.
+      if (this.incoming) this.delay = Math.min(1.2, this.delay + 0.4);
+      else this.attack = Math.min(14, this.attack + 0.4);
+    }
+    if (id === 'cryo') {
+      if (++this.frost === 4) {
+        this.frost = 0;
+        this.freeze = 0.48;
+        power *= 2.6;
+        this.audio.play('shatter', 0.2);
+        r.specialImpact('cryo', x, y);
+      }
+    }
+    if (id === 'tank' && mastered(this.s)) {
+      r.specialImpact('firework', x, y);
+      this.audio.play('fireworkBoom', 0.21);
+      for (let i = 1; i <= 3; i++)
+        this.echoes.push({
+          id,
+          power: power * 0.12,
+          x: x + Math.sin(i * 2) * 18,
+          y: y - i * 8,
+          wait: i * 0.14,
+        });
+    }
+    if (id === 'sawlauncher') {
+      this.bullets.push({ ...b, back: true, ox: x, oy: y, tx: b.ox, ty: b.oy, age: 0, arc: -24 });
+      this.echoes.push({ id, power: power * 0.86, x, y, wait: 0.09 });
+    }
+    this.apply(id, power, x, y, weak, radius);
+  }
+  apply(id, power, x, y, weak, radius = 0) {
+    if (this.locked) return;
+    const h = hit(this.s, power, id, weak);
+    if (!h) return;
+    this.r.impact(h.dealt, h.dead, x, y, { blast: !!radius, radius, weak });
+    if (weak || ['tesla', 'sonic', 'firework', 'railgun', 'thunder', 'sawlauncher'].includes(id))
+      this.r.specialImpact(id, x, y);
+    if (h.dead) {
+      this.locked = true;
+      this.bullets = [];
+      this.echoes = [];
+      this.audio.stopLoops();
+      this.onKill(h);
+    }
+  }
+}
+
+return {WeaponSystem};})();
+const m15=(()=>{
+const TAU = Math.PI * 2;
+const clip = (n) => Math.min(1, Math.max(0, n));
+function windup(sys) {
+  if (!sys?.incoming) return 0;
+  const t = sys.flightProgress;
+  return t < 0.16 ? Math.sin((t / 0.16) * Math.PI * 0.65) : 0.89 * (1 - clip((t - 0.16) / 0.105));
+}
+function renderThrow(r, c, monster, item) {
+  const s = r.weaponSystem,
+    t = s.flightProgress,
+    random = s.throwSeed;
+  const b = r.monsterRect,
+    a = r.minerRect;
+  const arrow = monster.attack.endsWith('-arrow');
+  const toX = a.x + a.width * 0.55,
+    toY = a.y + a.height * 0.36;
+  const fromX = b.x + b.width * (0.13 + 0.095 * random),
+    fromY = b.y + b.height * (0.31 + random * 0.16);
+  const size = Math.max(22, Math.min(62, r.width * 0.089, r.height * 0.08)) * (arrow ? 1.32 : 1);
+  const u = clip((t - 0.16) / 0.84);
+  // Vary height, rotation, and release point per throw. Match position at release.
+  const rise =
+    Math.max(
+      0,
+      Math.min(
+        fromY - r.view.start - size * 0.62,
+        Math.min(r.height * 0.24, Math.abs(fromX - toX) * 0.53) * (0.53 + 0.47 * random),
+      ),
+    ) * (arrow ? 0.42 : 1);
+  const x = (v) => fromX + (toX - fromX) * v;
+  const y = (v) => fromY + (toY - fromY) * v - 4 * rise * v * (1 - v);
+  const pull = t < 0.16 ? Math.sin(Math.PI * (t / 0.16)) : 0;
+  const px = x(u) + pull * b.width * 0.1,
+    py = y(u) - pull * size * 0.43;
+  c.save();
+  if (u > 0) {
+    // Several tapered pixel streaks stay on the path.
+    c.lineCap = 'round';
+    for (let j = 1; j <= 7; j++) {
+      const v = Math.max(0, u - j * 0.014),
+        v0 = Math.max(0, u - (j - 1) * 0.014);
+      c.strokeStyle = j < 4 ? '#ffeda1' : '#ffb84c';
+      c.lineWidth = (8 - j) * size * 0.026;
+      c.globalAlpha = (8 - j) * 0.059;
+      c.beginPath();
+      c.moveTo(x(v), y(v));
+      c.lineTo(x(v0), y(v0));
+      c.stroke();
+    }
+    for (let j = 1; j <= 6; j++) {
+      const v = u - j * 0.019;
+      if (v < 0) break;
+      const m = size * (0.091 - j * 0.008);
+      c.globalAlpha = 0.7 - j * 0.08;
+      c.fillStyle = j % 2 ? '#fffbd9' : '#ffbb52';
+      c.fillRect(x(v), y(v) + Math.sin(11 * j + u * 7) * size * 0.25, m, m);
+    }
+  }
+  c.globalAlpha = 1;
+  c.translate(px, py);
+  if (arrow) c.rotate(Math.atan2(4 * rise * (1 - 2 * u) - (toY - fromY), fromX - toX));
+  else c.rotate((random < 0.5 ? -1 : 1) * TAU * ((1.5 + random * 1.6) * u - 0.09 * pull));
+  const k =
+    (size / Math.max(item.width, item.height)) *
+    (0.38 + 0.62 * clip(t / 0.105)) *
+    (1 + 0.14 * Math.sin(Math.PI * u));
+  c.drawImage(item, (-item.width * k) / 2, (-item.height * k) / 2, item.width * k, item.height * k);
+  c.restore();
+}
+function hitBurst(r, c) {
+  if (!r.hurt) return;
+  const b = r.minerRect,
+    t = 1 - r.hurt / 0.74,
+    d = clip(t * 1.75),
+    k = Math.min(b.width, b.height);
+  c.save();
+  c.translate(b.x + b.width * 0.55, b.y + b.height * 0.36);
+  c.globalAlpha = 1 - d;
+  if (d < 1) {
+    c.fillStyle = '#ff8927';
+    c.strokeStyle = '#ffed97';
+    c.lineWidth = 2;
+    const a = k * (0.06 + 0.36 * Math.sin(Math.PI * Math.sqrt(d)));
+    c.beginPath();
+    for (let i = 0; i < 20; i++) {
+      const m = a * (i % 2 ? 0.46 : 1);
+      c.lineTo(Math.cos((i * TAU) / 20) * m, Math.sin((i * TAU) / 20) * m);
+    }
+    c.closePath();
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#ffffdb';
+    c.fillRect(-a * 0.25, -a * 0.25, a * 0.5, a * 0.5);
+    for (let i = 0; i < 15; i++) {
+      const theta = (i * TAU) / 15,
+        rad = k * (0.13 + 0.47 * d) * (0.8 + 0.24 * Math.sin(i * 79));
+      c.fillStyle = ['#fff5b4', '#ffcb45', '#ff6534'][i % 3];
+      const p = k * (0.06 - 0.039 * d);
+      c.fillRect(Math.cos(theta) * rad, Math.sin(theta) * rad + k * 0.14 * d * d, p, p);
+    }
+  }
+  c.globalAlpha = clip((1 - t) * 4);
+  c.textAlign = 'center';
+  c.lineWidth = 4;
+  c.strokeStyle = '#541711';
+  c.fillStyle = '#fff4cd';
+  c.font = '400 ' + Math.min(35, Math.max(17, k * 0.2)) + 'px Rubik,sans-serif';
+  const pos = -b.height * (0.36 + 0.14 * t);
+  c.strokeText('−' + r.lastHurt, 0, pos);
+  c.fillText('−' + r.lastHurt, 0, pos);
+  c.restore();
+}
+
+return {windup,renderThrow,hitBurst};})();
+const m17=(()=>{
+// Normalized convex hulls of visible pixels. No runtime readback on mobile.
+const contours={cryo:[0.005,0.45,0.175,0.058,0.37,0.023,0.907,0.131,1,0.426,1,0.6,0.94,0.925,0.098,0.97,0.015,0.92],"diamond-sword":[0.0136,0.5971,0.3197,0.1026,0.4966,0.0073,0.6735,0.1026,0.9796,0.5971,0.9796,0.6007,0.6735,0.8974,0.4966,0.9927,0.3197,0.8974,0.0136,0.6007],"flamethrower":[0.0097,0.4289,0.0116,0.4211,0.0135,0.4158,0.0426,0.3632,0.1277,0.2289,0.1296,0.2263,0.1354,0.2237,0.1683,0.2237,0.2224,0.2342,0.9749,0.4105,0.9845,0.4211,0.9865,0.4237,0.9884,0.4316,0.9884,0.4737,0.9865,0.5,0.9845,0.5053,0.971,0.5289,0.9691,0.5316,0.9188,0.5658,0.9052,0.5737,0.3211,0.7737,0.3172,0.7737,0.3037,0.7684,0.2611,0.7474,0.2515,0.7421,0.2476,0.7395,0.0484,0.6,0.0406,0.5921,0.0232,0.5684,0.0174,0.5579,0.0135,0.5474,0.0116,0.5368,0.0097,0.4711],"minigun":[0.0057,0.4043,0.0079,0.3826,0.0227,0.2978,0.0521,0.1391,0.0544,0.1283,0.0646,0.0891,0.0668,0.087,0.0725,0.0848,0.0804,0.0826,0.2967,0.0348,0.4405,0.0348,0.9638,0.313,0.9683,0.3174,0.9841,0.3348,0.9853,0.3391,0.9932,0.387,0.9932,0.4696,0.9853,0.5217,0.983,0.5261,0.9796,0.5304,0.9672,0.5435,0.9649,0.5457,0.3296,0.9435,0.3126,0.9522,0.308,0.9543,0.2956,0.9587,0.2741,0.963,0.265,0.963,0.1733,0.9543,0.1506,0.9522,0.1359,0.95,0.1234,0.9413,0.1212,0.9391,0.1178,0.9348,0.1121,0.9239,0.1076,0.9109,0.0906,0.8587,0.0883,0.85,0.0057,0.413],"sawlauncher":[0.0145,0.4875,0.0217,0.4688,0.029,0.4594,0.0362,0.4531,0.1739,0.3594,0.1884,0.35,0.1993,0.3438,0.5797,0.3312,0.7935,0.3312,0.8007,0.3344,0.8623,0.3656,0.9022,0.3937,0.9203,0.4094,0.9275,0.4188,0.9457,0.4531,0.9493,0.4625,0.9565,0.5031,0.9565,0.525,0.9457,0.5656,0.9384,0.5813,0.9348,0.5875,0.9167,0.6156,0.8913,0.6375,0.8623,0.6563,0.7899,0.6937,0.1739,0.825,0.1558,0.825,0.1232,0.8156,0.0833,0.8,0.0471,0.7844,0.029,0.775,0.0217,0.7688,0.0145,0.5156],"tesla":[0.0086,0.3453,0.01,0.3363,0.0129,0.3243,0.0158,0.3153,0.0187,0.3093,0.264,0.027,0.2927,0.015,0.4433,0.015,0.6743,0.0961,0.8379,0.2132,0.9498,0.3093,0.9527,0.3123,0.9656,0.3303,0.9756,0.3514,0.99,0.4264,0.9914,0.4474,0.9914,0.4505,0.99,0.4655,0.9885,0.4745,0.9756,0.5405,0.9699,0.5526,0.9641,0.5616,0.957,0.5706,0.9455,0.5826,0.2783,0.979,0.2611,0.979,0.2554,0.976,0.2382,0.964,0.2209,0.9489,0.2109,0.9399,0.1879,0.9159,0.0215,0.7357,0.0172,0.7297,0.0143,0.7237,0.0115,0.7147,0.0086,0.6997],"firework":[0.0028,0.3911,0.0042,0.3836,0.0056,0.378,0.0194,0.3389,0.0236,0.3277,0.0389,0.3054,0.0417,0.3017,0.0486,0.2942,0.0528,0.2905,0.2333,0.1732,0.2375,0.1713,0.2431,0.1695,0.2736,0.1639,0.4139,0.1546,0.7986,0.149,0.8069,0.149,0.8111,0.1508,0.8708,0.1937,0.9042,0.2179,0.9625,0.2626,0.9861,0.2812,0.9917,0.2868,0.9944,0.2905,0.9958,0.2942,0.9958,0.3054,0.9944,0.3091,0.9819,0.3259,0.9611,0.3501,0.8944,0.4246,0.8486,0.4749,0.8444,0.4786,0.8417,0.4804,0.2097,0.8641,0.2,0.8696,0.1958,0.8715,0.1806,0.8715,0.1722,0.8678,0.1583,0.8603,0.1042,0.8305,0.0708,0.8119,0.0625,0.8063,0.0569,0.7989,0.0514,0.784,0.0028,0.419],"railgun":[0.0177,0.4009,0.0231,0.3934,0.0367,0.3785,0.0421,0.3756,0.0639,0.3651,0.3342,0.2757,0.3397,0.2742,0.4049,0.2697,0.4144,0.2697,0.9049,0.3443,0.9633,0.3562,0.9715,0.3681,0.9742,0.3726,0.981,0.3845,0.9823,0.3875,0.9823,0.5127,0.981,0.541,0.9769,0.5484,0.9701,0.5604,0.9674,0.5648,0.9633,0.5708,0.2595,0.6811,0.2432,0.6811,0.2391,0.6796,0.0448,0.5872,0.0421,0.5857,0.038,0.5827,0.0272,0.5708,0.0258,0.5618,0.0177,0.4173],"sonic":[0.0113,0.4043,0.0127,0.3914,0.0155,0.3806,0.0169,0.3763,0.0211,0.3656,0.0239,0.3591,0.0282,0.3505,0.0352,0.3398,0.2507,0.1505,0.2563,0.1462,0.3746,0.0968,0.3831,0.0946,0.4141,0.0882,0.4662,0.0774,0.8437,0.0194,0.8775,0.0194,0.8944,0.0237,0.9028,0.028,0.9056,0.0301,0.9085,0.0344,0.9563,0.1419,0.9592,0.1505,0.9648,0.1763,0.9676,0.1914,0.9718,0.2172,0.9732,0.228,0.9831,0.3656,0.9831,0.5505,0.9648,0.9656,0.2944,0.9806,0.2746,0.9806,0.2648,0.9785,0.2606,0.9763,0.2577,0.9742,0.2535,0.9699,0.2352,0.9484,0.2085,0.914,0.0507,0.7054,0.0493,0.7032,0.0451,0.6946,0.0423,0.6882,0.0394,0.6796,0.0127,0.5785,0.0113,0.5699],"thunder":[0.0093,0.9456,0.0105,0.94,0.2051,0.28,0.2098,0.2667,0.2168,0.2489,0.2191,0.2433,0.2914,0.0811,0.303,0.0589,0.3065,0.0567,0.3089,0.0556,0.317,0.0522,0.3287,0.0478,0.338,0.0444,0.4138,0.0211,0.4196,0.02,0.472,0.0133,0.4814,0.0122,0.5291,0.0067,0.5385,0.0067,0.7145,0.08,0.7401,0.0922,0.7529,0.1,0.7599,0.1044,0.7692,0.1111,0.9196,0.22,0.9266,0.2256,0.9277,0.2267,0.9674,0.2856,0.9709,0.2944,0.9895,0.3478,0.9907,0.3522,0.9907,0.3544,0.9883,0.3633,0.9231,0.5467,0.9196,0.5544,0.9149,0.5633,0.9114,0.5667,0.3765,0.93,0.3695,0.9333,0.366,0.9344,0.127,0.9922,0.1131,0.9956,0.1072,0.9967,0.0886,0.9967,0.0816,0.9956,0.0641,0.9922,0.0455,0.9878,0.035,0.9844,0.0256,0.98,0.0221,0.9778,0.0186,0.9744,0.014,0.9689,0.0117,0.9644,0.0093,0.9578],"rpg-launcher":[0.0547,0.3789,0.0566,0.3438,0.0586,0.3242,0.0605,0.3164,0.0684,0.2969,0.4668,0.1719,0.4883,0.1719,0.6875,0.2266,0.8398,0.3242,0.8457,0.3281,0.9395,0.3945,0.9434,0.4023,0.9434,0.4297,0.9414,0.4336,0.5898,0.7109,0.5801,0.7148,0.5684,0.7188,0.5547,0.7227,0.4082,0.7422,0.3965,0.7422,0.377,0.7344,0.3691,0.7305,0.0703,0.5547,0.0605,0.5352,0.0586,0.5234,0.0566,0.5078,0.0547,0.4727],"grenade":[0.2267,0.5667,0.2333,0.2778,0.24,0.2611,0.2533,0.2389,0.3267,0.1333,0.3333,0.1278,0.3467,0.1222,0.5867,0.1222,0.6,0.1278,0.62,0.1444,0.64,0.1722,0.6733,0.2222,0.72,0.3,0.7333,0.3278,0.7533,0.3722,0.7667,0.4111,0.7733,0.4333,0.78,0.4611,0.7867,0.5111,0.7867,0.5389,0.78,0.7389,0.7733,0.7444,0.5667,0.8778,0.5533,0.8833,0.52,0.8889,0.42,0.8889,0.38,0.8833,0.3667,0.8778,0.3,0.8056,0.2867,0.7889,0.2667,0.7611,0.24,0.7056,0.2333,0.6833,0.2267,0.65],"tank":[0.003,0.6339,0.03,0.5118,0.032,0.5039,0.035,0.4961,0.253,0.0177,0.255,0.0138,0.258,0.0138,0.46,0.0433,0.477,0.0472,0.537,0.063,0.983,0.2697,0.985,0.2717,0.989,0.2795,0.99,0.2835,0.991,0.2933,0.991,0.3622,0.976,0.7697,0.974,0.7854,0.973,0.7913,0.972,0.7953,0.963,0.8268,0.96,0.8346,0.956,0.8425,0.941,0.8681,0.936,0.876,0.929,0.8839,0.908,0.9055,0.882,0.9311,0.854,0.9567,0.847,0.9626,0.83,0.9744,0.822,0.9783,0.817,0.9803,0.802,0.9823,0.22,0.9823,0.17,0.9803,0.163,0.9783,0.15,0.9705,0.147,0.9685,0.126,0.9508,0.107,0.9331,0.097,0.9232,0.076,0.8996,0.054,0.8701,0.043,0.8524,0.041,0.8484,0.028,0.811,0.024,0.7874,0.003,0.6358],"pistol-frame-0":[0.0333,0.8371,0.0458,0.3287,0.1,0.2022,0.1083,0.191,0.1854,0.1236,0.2146,0.1236,0.9292,0.1489,0.9417,0.1517,0.9458,0.1573,0.9708,0.1966,0.9729,0.2022,0.975,0.2135,0.975,0.2612,0.9625,0.3511,0.9604,0.3567,0.9542,0.3708,0.2813,0.927,0.2625,0.927,0.2458,0.9242,0.1021,0.8989,0.0875,0.8961,0.0813,0.8933,0.0375,0.8511,0.0333,0.8455],"pistol-frame-1":[0.0333,0.8427,0.0458,0.3371,0.075,0.2331,0.0771,0.2275,0.0833,0.2191,0.1583,0.1292,0.1833,0.1292,0.9083,0.1517,0.9271,0.1545,0.9313,0.1573,0.9688,0.1966,0.9708,0.1994,0.9729,0.2051,0.975,0.2135,0.975,0.2669,0.9729,0.2781,0.9542,0.3539,0.9521,0.3596,0.9437,0.3764,0.9417,0.3792,0.2813,0.9326,0.2625,0.9326,0.2458,0.9298,0.1979,0.9213,0.1187,0.9073,0.0875,0.9017,0.0833,0.8989,0.0396,0.8567,0.0354,0.8511,0.0333,0.8455],"pistol-frame-2":[0.0292,0.8455,0.0417,0.3371,0.0479,0.2022,0.05,0.1966,0.0563,0.1882,0.125,0.1208,0.1542,0.1208,0.9083,0.1461,0.9271,0.1489,0.9313,0.1517,0.975,0.1938,0.9792,0.1994,0.9812,0.2051,0.9833,0.2219,0.9833,0.2416,0.9812,0.2612,0.9479,0.3539,0.9396,0.3708,0.9375,0.3736,0.2813,0.9326,0.2771,0.9354,0.2667,0.9354,0.0792,0.9017,0.0354,0.8596,0.0313,0.8539,0.0292,0.8483],"rifle-frame-0":[0.2227,0.4437,0.2253,0.4375,0.3867,0.3781,0.5247,0.3594,0.7487,0.3594,0.7513,0.3656,0.776,0.4313,0.7773,0.4406,0.7773,0.45,0.776,0.4594,0.7747,0.4625,0.5326,0.7625,0.526,0.7625,0.2279,0.6094,0.2266,0.6062,0.2253,0.5969,0.224,0.55,0.2227,0.5],"rifle-frame-1":[0.2357,0.4594,0.237,0.4219,0.2396,0.4156,0.3932,0.3563,0.5221,0.3406,0.7383,0.3406,0.7396,0.3438,0.763,0.4094,0.763,0.4375,0.5326,0.7281,0.5313,0.7281,0.2435,0.5813,0.2409,0.5781,0.2396,0.5719],"rifle-frame-2":[0.2227,0.475,0.224,0.4688,0.2253,0.4656,0.3906,0.3781,0.5247,0.3594,0.7422,0.3531,0.75,0.3531,0.7526,0.3594,0.7773,0.425,0.7786,0.4313,0.7786,0.45,0.7773,0.4562,0.5378,0.7625,0.5313,0.7625,0.2331,0.6375,0.2305,0.6312,0.2292,0.625,0.2279,0.6031,0.2227,0.4969],"shotgun-frame-0":[0.0521,0.4688,0.0531,0.4531,0.0542,0.4437,0.0573,0.4344,0.0604,0.4313,0.3854,0.2813,0.3927,0.2781,0.4042,0.275,0.9281,0.2656,0.9323,0.2656,0.9448,0.2906,0.9458,0.2938,0.9469,0.3,0.9469,0.3438,0.9458,0.35,0.8542,0.4531,0.0615,0.7875,0.0563,0.7875,0.0542,0.7813,0.0531,0.7656,0.0521,0.6969],"shotgun-frame-1":[0.05,0.4688,0.051,0.4406,0.0521,0.4344,0.0563,0.4219,0.0604,0.4188,0.3844,0.2719,0.3917,0.2687,0.4906,0.2656,0.9271,0.2562,0.9292,0.2562,0.9313,0.2594,0.9427,0.2813,0.9448,0.2875,0.9458,0.2938,0.9458,0.3344,0.9448,0.3438,0.9427,0.35,0.8531,0.45,0.0594,0.7844,0.0583,0.7844,0.0563,0.7813,0.0531,0.7719,0.0521,0.7594,0.051,0.7281,0.05,0.6656],"shotgun-frame-2":[0.049,0.4562,0.05,0.4437,0.0531,0.4344,0.0563,0.4313,0.3812,0.2719,0.3906,0.2687,0.5042,0.2656,0.9313,0.2562,0.9333,0.2562,0.9354,0.2594,0.9469,0.2813,0.9479,0.2844,0.95,0.2969,0.95,0.3312,0.949,0.3406,0.9479,0.3438,0.9458,0.3469,0.8594,0.4469,0.0573,0.7937,0.0552,0.7937,0.0531,0.7906,0.051,0.7781,0.05,0.7344,0.049,0.6031],"awp-frame-0":[0.074,0.4531,0.075,0.4469,0.0771,0.4437,0.2594,0.2469,0.3854,0.1875,0.4052,0.1875,0.5521,0.2281,0.5615,0.2313,0.926,0.4,0.9271,0.4031,0.9281,0.4094,0.9281,0.4344,0.9271,0.4437,0.926,0.4469,0.924,0.45,0.2823,0.7438,0.076,0.7438,0.074,0.7375],"awp-frame-1":[0.0708,0.4625,0.0719,0.4531,0.074,0.4469,0.076,0.4437,0.2562,0.2469,0.3812,0.1906,0.3906,0.1875,0.3917,0.1875,0.5583,0.2281,0.926,0.3969,0.9271,0.4,0.9281,0.4094,0.9281,0.4375,0.9271,0.4469,0.925,0.45,0.275,0.7469,0.2698,0.7469,0.074,0.7406,0.0719,0.7344,0.0708,0.4844],"awp-frame-2":[0.0729,0.4562,0.076,0.4469,0.0781,0.4437,0.2594,0.2437,0.3865,0.1875,0.4042,0.1875,0.5615,0.2281,0.9271,0.3969,0.9281,0.4,0.9292,0.4063,0.9292,0.4406,0.9281,0.4469,0.9271,0.45,0.2833,0.7438,0.0771,0.7438,0.075,0.7406,0.074,0.7375,0.0729,0.4906],"minigun-frame-1":[0.0057,0.413,0.008,0.3913,0.0194,0.3239,0.0217,0.3109,0.0526,0.1435,0.0549,0.1326,0.0651,0.0935,0.0663,0.0913,0.0697,0.0891,0.0754,0.087,0.2971,0.037,0.4217,0.0348,0.4423,0.0348,0.9623,0.313,0.9657,0.3152,0.984,0.3326,0.9874,0.3391,0.9954,0.3891,0.9954,0.4717,0.9874,0.5239,0.9863,0.5283,0.984,0.5326,0.9691,0.5478,0.9623,0.5543,0.336,0.9435,0.3154,0.9543,0.3063,0.9587,0.296,0.9609,0.2766,0.963,0.2651,0.963,0.216,0.9587,0.192,0.9565,0.1451,0.9522,0.1371,0.95,0.1269,0.9435,0.1246,0.9413,0.1177,0.9326,0.1143,0.9261,0.1109,0.9174,0.0937,0.8652,0.0903,0.8543,0.0891,0.85],"minigun-frame-2":[0.0046,0.4087,0.008,0.3826,0.0091,0.3761,0.0525,0.1413,0.0651,0.0935,0.0674,0.0891,0.0708,0.087,0.0765,0.0848,0.2968,0.037,0.4247,0.0348,0.4429,0.0348,0.968,0.313,0.9886,0.3326,0.992,0.3391,0.9932,0.3522,0.9954,0.3913,0.9966,0.413,0.9966,0.4913,0.992,0.5283,0.9897,0.537,0.9863,0.5413,0.9726,0.5543,0.9646,0.5609,0.3288,0.9478,0.3151,0.9543,0.3025,0.9587,0.2945,0.9609,0.2785,0.963,0.2648,0.963,0.1393,0.9522,0.1256,0.9435,0.1233,0.9413,0.1199,0.937,0.1107,0.9196,0.1084,0.913,0.0925,0.863,0.089,0.8522,0.0879,0.8478,0.0046,0.4152],"minigun-frame-3":[0.0046,0.4087,0.008,0.3826,0.0528,0.1413,0.0654,0.0935,0.0677,0.0913,0.0712,0.0891,0.0792,0.087,0.2974,0.037,0.4225,0.0348,0.442,0.0348,0.9633,0.313,0.9851,0.3304,0.9897,0.3391,0.9908,0.3435,0.9977,0.387,0.9977,0.4696,0.992,0.5196,0.9897,0.5283,0.9885,0.5304,0.9862,0.5326,0.9644,0.5522,0.3295,0.9478,0.3249,0.95,0.3123,0.9543,0.2985,0.9587,0.2767,0.963,0.2641,0.963,0.1561,0.9543,0.1378,0.9522,0.1251,0.9435,0.1206,0.9391,0.1171,0.9348,0.1102,0.9217,0.1056,0.9087,0.0999,0.8913,0.0907,0.863,0.0873,0.85,0.0046,0.4174],"minigun-frame-4":[0.0046,0.4022,0.008,0.3761,0.0517,0.1413,0.0643,0.0935,0.0666,0.0891,0.07,0.087,0.0781,0.0848,0.3008,0.037,0.4237,0.0348,0.4397,0.0348,0.4443,0.037,0.961,0.3109,0.9839,0.3326,0.9874,0.3391,0.9885,0.3435,0.9977,0.4,0.9977,0.4717,0.9966,0.4804,0.9874,0.5239,0.9862,0.5283,0.9851,0.5304,0.9633,0.5522,0.318,0.9522,0.3134,0.9543,0.3065,0.9565,0.2801,0.963,0.2583,0.963,0.147,0.9543,0.1366,0.9522,0.1263,0.9457,0.124,0.9435,0.1171,0.9348,0.1114,0.9239,0.1068,0.9109,0.0987,0.887,0.093,0.8696,0.0896,0.8587,0.0873,0.85,0.0046,0.4152],"minigun-frame-5":[0.0046,0.4109,0.008,0.3826,0.0092,0.3761,0.0217,0.3087,0.0561,0.1391,0.0572,0.1348,0.0686,0.0957,0.0709,0.0913,0.0732,0.0891,0.0778,0.087,0.3009,0.0348,0.4394,0.0348,0.4451,0.037,0.9588,0.313,0.9828,0.3304,0.9874,0.3391,0.9954,0.3935,0.9954,0.4783,0.9863,0.5261,0.9851,0.5304,0.9828,0.5348,0.9805,0.537,0.96,0.5522,0.3307,0.9478,0.3192,0.9543,0.3146,0.9565,0.3032,0.9609,0.2803,0.963,0.254,0.963,0.1487,0.9565,0.1384,0.9543,0.127,0.9478,0.1224,0.9435,0.1167,0.9348,0.1133,0.9283,0.1087,0.9152,0.0892,0.8543,0.087,0.8457,0.0046,0.4152],"minigun-frame-6":[0.0045,0.4087,0.0079,0.3804,0.0522,0.137,0.0544,0.1261,0.0624,0.0935,0.0635,0.0891,0.0658,0.0848,0.068,0.0826,0.0771,0.0804,0.3005,0.0304,0.4433,0.0304,0.9671,0.3109,0.9875,0.3304,0.9909,0.337,0.9921,0.3413,0.9977,0.3935,0.9977,0.4087,0.9966,0.4783,0.9921,0.5174,0.9898,0.5261,0.9887,0.5283,0.9671,0.5478,0.3333,0.9478,0.3141,0.9587,0.2925,0.9652,0.2778,0.9674,0.2608,0.9674,0.1383,0.9587,0.1349,0.9565,0.1247,0.9478,0.1179,0.9391,0.1111,0.9261,0.1066,0.913,0.0941,0.8739,0.0907,0.863,0.0873,0.85,0.0045,0.413],"minigun-frame-7":[0.0057,0.4087,0.0079,0.3891,0.0091,0.3804,0.0238,0.2978,0.0522,0.1413,0.0658,0.0891,0.0669,0.087,0.0714,0.0848,0.2959,0.0326,0.4218,0.0304,0.4422,0.0304,0.9649,0.3109,0.9705,0.3152,0.9864,0.3348,0.9875,0.337,0.9887,0.3413,0.9955,0.4043,0.9955,0.413,0.9943,0.4891,0.9887,0.5239,0.9875,0.5283,0.9853,0.5326,0.9728,0.5478,0.9637,0.5565,0.3333,0.95,0.3129,0.9587,0.3016,0.963,0.2948,0.9652,0.2789,0.9674,0.2551,0.9674,0.1746,0.9609,0.1508,0.9587,0.1383,0.9565,0.1281,0.95,0.1213,0.9435,0.1179,0.9391,0.1122,0.9283,0.11,0.9217,0.093,0.8696,0.0896,0.8587,0.0884,0.8543,0.0057,0.4152],"minigun-frame-8":[0.0056,0.4043,0.0078,0.3826,0.009,0.3739,0.0213,0.3022,0.0515,0.137,0.0582,0.1087,0.0638,0.087,0.0661,0.0826,0.0717,0.0804,0.0806,0.0783,0.2956,0.0304,0.4423,0.0304,0.963,0.3109,0.9664,0.313,0.9821,0.3304,0.9854,0.337,0.9933,0.387,0.9933,0.4696,0.9854,0.5196,0.9843,0.5239,0.9832,0.5261,0.9798,0.5304,0.9675,0.5435,0.9653,0.5457,0.9619,0.5478,0.3303,0.9478,0.3135,0.9565,0.2968,0.963,0.2755,0.9674,0.2587,0.9674,0.1456,0.9565,0.1355,0.9543,0.1254,0.9478,0.1209,0.9435,0.1176,0.9391,0.1131,0.9304,0.1097,0.9217,0.1075,0.9152,0.0896,0.8587,0.0885,0.8543,0.0056,0.4109]};
+const feet=[[1,1,1,1,1,1,1,1,1,1,1,0.994,0.93,0.821,0.821,0.821,0.821,0.821,0.821,0.821],[1,1,1,1,1,1,1,1,1,1,1,0.981,0.91,0.752,0.752,0.752,0.752,0.752,0.752,0.732],[1,1,1,1,1,1,1,1,1,1,1,1,0.935,0.841,0.841,0.841,0.841,0.841,0.841,0.819],[1,1,1,1,1,1,1,1,1,1,1,0.971,0.893,0.783,0.783,0.783,0.783,0.783,0.777,0.715],[1,1,1,1,1,1,1,1,1,1,1,1,0.98,0.799,0.799,0.799,0.799,0.799,0.799,0.799],[1,1,1,1,1,1,1,1,1,1,1,1,0.913,0.889,0.889,0.889,0.889,0.889,0.889,0.855],[1,1,1,1,1,1,1,1,1,1,1,0.951,0.889,0.889,0.889,0.889,0.889,0.886,0.844,0.498],[1,1,1,1,1,1,1,1,1,1,1,1,0.967,0.886,0.886,0.886,0.886,0.886,0.886,0.85],[1,1,1,1,1,1,1,1,1,1,1,1,0.919,0.861,0.861,0.861,0.861,0.861,0.861,0.797],[1,1,1,1,1,1,1,1,1,1,1,1,0.923,0.851,0.851,0.851,0.851,0.851,0.851,0.81],[1,1,1,1,1,1,1,1,1,1,1,0.966,0.901,0.882,0.882,0.882,0.882,0.879,0.842,0.512],[1,1,1,1,1,1,1,1,1,1,1,1,0.92,0.824,0.824,0.824,0.824,0.824,0.824,0.809],[1,1,1,1,1,1,1,1,1,1,1,1,0.95,0.875,0.875,0.875,0.875,0.875,0.875,0.812]];
+
+return {contours,feet};})();
+const m16=(()=>{
+const { contours, feet }=m17;
+const { minerAtStage, MINERS }=m10;
+
+function measure(width, height) {
+  const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+  const hud = box('.health'),
+    ammo = box('#ammo'),
+    dock = box('#dock'),
+    title = box('#title'),
+    side = box('.side');
+  const portrait = width < height * 0.7;
+  const scale = parseFloat(getComputedStyle(document.documentElement).fontSize) / 10;
+  const right = dock.top > height * 0.5 ? width : dock.left;
+  const start = Math.max(
+    title.bottom,
+    document.querySelector('#preview')?.getBoundingClientRect().bottom || 0,
+  );
+  return { hud, ammo, portrait, scale, right, start, side, width, height };
+}
+function arrange(view, stage, ratio, time) {
+  const { hud, ammo, portrait, scale: s, right, start, side, width: w, height: h } = view;
+  const miner = minerAtStage(stage);
+  const a = miner.frame[2] / miner.frame[3];
+  const left = 10 * s;
+  const top = Math.max(start + 10 * s, side.bottom + 8 * s);
+  // Measure only the portion of the miner below the ammo shelf. Keep the
+  // outstretched arm above it without forcing the entire sprite to shrink.
+  const boundary = feet[MINERS.indexOf(miner)];
+  let playerH = Math.max(
+    1,
+    Math.min(hud.top - top, h * 0.39, ((ammo.left - left) * 1.24) / a, (198 * s) / a, 285 * s),
+  );
+  const drop = hud.top - ammo.top + 4 * s;
+  for (let n = 0; n < 9; n++) {
+    const band = Math.max(0, Math.floor(20 * (1 - drop / playerH)));
+    const safe = (ammo.left - left - 4 * s) / (a * boundary[band]);
+    if (playerH <= safe + 0.01) break;
+    playerH = Math.max(1, safe);
+  }
+  if (playerH < drop / 0.35) playerH = Math.min(playerH, (ammo.left - left - 4 * s) / a);
+  const playerW = playerH * a;
+  const hero = { x: left, y: hud.top - playerH - s, width: playerW, height: playerH };
+  const ceiling = start + Math.max(14, 18 * s);
+  const room = hud.top - ceiling;
+  const ground = portrait ? ceiling + room * 0.54 : hud.top - Math.max(14, 50 * s);
+  const maxH = portrait ? room * 0.49 : Math.min(hud.top * 0.7, ground - ceiling - 12 * s);
+  const maxW = portrait ? w * 0.58 : Math.min(0.38 * (right - 16 * s), right * 0.45 - 35 * s);
+  const height = Math.max(1, Math.min(maxH, maxW / ratio)),
+    width = height * ratio;
+  const cx = Math.min(right - Math.max(12, 34 * s) - width / 2, (right - 16 * s) * (portrait ? 0.74 : 0.79));
+  const bob = Math.sin(time * 2.4 + stage) * Math.min(6 * s, h * 0.007);
+  const y = ground - height + bob;
+  if (portrait) {
+    hero.height = Math.max(1, Math.min(hero.height, hud.top - ground - 18 * s));
+    hero.width = hero.height * a;
+    hero.y = hud.top - hero.height - s;
+    hero.width = Math.min(hero.width, ammo.left - left - 4 * s);
+    hero.height = hero.width / a;
+    hero.y = hud.top - hero.height - s;
+    hero.x = Math.max(left, (ammo.left - hero.width) * 0.5);
+  }
+  return { hero, cx, y, ground, width, height, bob, x: cx - width / 2 };
+}
+
+// Values are screen-space sprite dimensions at the design resolution and
+// normalized effect origins within each texture (including transparent margins).
+const specs = {
+  tap: ['diamond-sword', 91, 0.51, 0.04],
+  pistol: ['pistol-frame-0', 153, 0.975, 0.238],
+  rifle: ['rifle-frame-0', 407, 0.77734, 0.44688],
+  shotgun: ['shotgun-frame-0', 268, 0.947, 0.32],
+  awp: ['awp-frame-0', 300, 0.928, 0.423],
+  grenade: ['grenade', 110, 0.52, 0.45],
+  cryo: ['cryo', 210, 0.962, 0.5],
+  tank: ['tank', 290, 0.991, 0.328],
+  flamethrower: ['flamethrower', 231, 0.988, 0.463],
+  minigun: ['minigun', 252, 0.993, 0.428],
+  sawlauncher: ['sawlauncher', 202, 0.935, 0.54],
+  tesla: ['tesla', 230, 0.991, 0.447],
+  railgun: ['railgun', 273, 0.982, 0.464],
+  sonic: ['sonic', 217, 0.983, 0.457],
+  thunder: ['thunder', 161, 0.64, 0.27],
+};
+const rifleFrames = [
+  [0.77734, 0.44688],
+  [0.76302, 0.425],
+  [0.77865, 0.44063],
+];
+function poseFor(renderer, id, aim) {
+  const sys = renderer.weaponSystem;
+  const kick = sys?.kick || 0;
+  let [key, base, mx, my] = specs[id];
+  const frame = kick > 0.65 ? 1 : kick > 0.3 ? 2 : 0;
+  let variant =
+    frame && key.endsWith('-frame-0')
+      ? id + '-frame-' + frame
+      : id === 'minigun' && sys?.held
+        ? 'minigun-frame-' + (1 + (Math.floor(renderer.time * 19) % 8))
+        : null;
+  if (variant && renderer.assets.get(variant)) key = variant;
+  if (id === 'rifle') [mx, my] = rifleFrames[+key.slice(-1)];
+  const image = renderer.assets.get(key);
+  if (!image) return null;
+  const { ammo, scale: s, portrait, right, start } = renderer.view;
+  const hero = renderer.minerRect,
+    mob = renderer.monsterRect;
+  const pad = Math.max(3, 3 * s);
+  const left = hero.x + hero.width + pad;
+  const end = portrait ? right - pad : mob.x - Math.max(14, 28 * s);
+  const maxHeight = ammo.top - (portrait ? mob.y + mob.height + 15 * s : start + 14 * s);
+  const anchor = ammo.left + ammo.width / 2;
+  const target = aim || renderer.center;
+  const slope = Math.atan2(target.y - (ammo.top - base * s * 0.21), Math.max(1, target.x - anchor));
+  const rotation =
+    id === 'tank' || id === 'grenade'
+      ? 0
+      : id === 'tap'
+        ? 0.48 + kick * 0.78
+        : id === 'thunder'
+          ? 0.28 * kick
+          : Math.min(0.25, Math.max(-0.38, slope)) - 0.045 * kick;
+  const cos = Math.cos(rotation),
+    sin = Math.sin(rotation);
+  const aspect = image.height / image.width;
+  // Measure rotated opaque pixels. A transparent border cannot lift an item off the stand.
+  let lo = Infinity,
+    hi = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  const hull = contours[key];
+  for (let i = 0; i < hull.length; i += 2) {
+    const u = hull[i],
+      v = hull[i + 1] * aspect;
+    const x = u * cos - v * sin,
+      y = u * sin + v * cos;
+    lo = Math.min(lo, x);
+    hi = Math.max(hi, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  const width = Math.max(1, Math.min(base * s, (end - left) / (hi - lo), maxHeight / (bottom - top)));
+  const height = width * aspect;
+  const desired = anchor - ((hi - lo) * width) / 2 + (id === 'tank' ? 82 * s : 0) - kick * 4 * s;
+  const x = Math.min(end - (hi - lo) * width, Math.max(left, desired));
+  const y = ammo.top - Math.max(0.7, s);
+  const ox = x - lo * width,
+    oy = y - bottom * width;
+  const point = (u, v) => ({
+    x: ox + width * u * cos - height * v * sin,
+    y: oy + width * u * sin + height * v * cos,
+  });
+  return {
+    id,
+    key,
+    image,
+    width,
+    height,
+    rotation,
+    ox,
+    oy,
+    muzzle: point(mx, my),
+    hand: point((mx + 0.15) * 0.5, 0.48),
+    bounds: { left: x, right: x + (hi - lo) * width, top: y - (bottom - top) * width, bottom: y },
+  };
+}
+
+return {measure,arrange,poseFor};})();
+const m14=(()=>{
+const { windup, renderThrow, hitBurst }=m15;
+const { measure, arrange, poseFor }=m16;
+const { BURST, FPS }=m1;
+const { MonsterPhysics }=m13;
+const { minerAtStage }=m10;
+const { monsterAt }=m4;
+const TAU = Math.PI * 2;
+class SceneRenderer {
+  constructor(canvas, assets) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+    if (!this.ctx) throw new Error('Canvas 2D unavailable');
+    this.assets = assets;
+    this.width = 1;
+    this.height = 1;
+    this.dpr = 1;
+    this.time = 0;
+    this.shake = 0;
+    this.hurtFlash = 0;
+    this.hurtTintCache = new WeakMap();
+    this.specialFx = [];
+    this.physics = new MonsterPhysics();
+    this.particles = [];
+    this.floating = [];
+    this.monsterRect = { x: 0, y: 0, width: 0, height: 0 };
+    this.minerRect = { x: 0, y: 0, width: 0, height: 0 };
+    this._stage = -1;
+    this.resize();
+  }
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    this.dockWidth = parseFloat(getComputedStyle(document.getElementById('hud')).right) || 0;
+    this.bottom = r.height - document.querySelector('.bottom').getBoundingClientRect().top;
+    this.width = Math.max(1, r.width);
+    this.height = Math.max(1, r.height);
+    this.view = measure(this.width, this.height);
+
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3500000 / (this.width * this.height)));
+    const w = Math.max(1, Math.round(this.width * this.dpr)),
+      h = Math.max(1, Math.round(this.height * this.dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+  }
+  get center() {
+    return {
+      x: this.monsterRect.x + this.monsterRect.width * 0.5,
+      y: this.monsterRect.y + this.monsterRect.height * 0.5,
+    };
+  }
+  isMonsterHit(clientX, clientY) {
+    const r = this.monsterRect,
+      rect = this.canvas.getBoundingClientRect();
+    const x = clientX - rect.left,
+      y = clientY - rect.top;
+    return x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height;
+  }
+  impact(damage, killed, x = null, y = null, extra = {}) {
+    const center = this.center;
+    x ??= center.x;
+    y ??= center.y;
+    const m = monsterAt(this._stage < 0 ? 0 : this._stage),
+      image = this.assets.get(m.sprite);
+    if (killed) this.burstStart = this.time;
+    this.physics.hit({
+      x,
+      y,
+      rect: this.monsterRect,
+      image,
+      killed,
+      blast: extra.blast ? damage : 0,
+      radius: extra.radius || 0,
+      force: extra.blast ? 2.1 : 0.9,
+    });
+    this.shake = Math.min(1, this.shake + (killed ? 0.58 : 0.075));
+    this.hurtFlash = Math.max(this.hurtFlash, killed ? 0.21 : 0.12);
+    if (this.floating.length >= 17) this.floating.shift();
+    const prev = this.floating.at(-1);
+    if (prev && prev.life > 0.7 && prev.weak === extra.weak && !killed) {
+      prev.n += damage;
+      prev.text = '−' + formatShort(prev.n);
+      return;
+    }
+    this.floating.push({
+      weak: extra.weak,
+      n: damage,
+      x: this.monsterRect.x - 12 + Math.random() * 24,
+      y: Math.max(this.height * 0.25, y - 18),
+      life: 0.82,
+      text: `−${formatShort(damage)}`,
+      killed,
+    });
+  }
+  specialImpact(id, x, y, bullet = null) {
+    if (id !== 'firework') return; // Mob-colored debris is emitted by physics.hit.
+    const particles =
+      id === 'firework'
+        ? 34
+        : id === 'tesla'
+          ? 9
+          : id === 'thunder'
+            ? 16
+            : id === 'railgun'
+              ? 13
+              : id === 'sonic'
+                ? 5
+                : id === 'sawlauncher'
+                  ? 10
+                  : 8;
+    const colors =
+      id === 'firework'
+        ? ['#ffbb31', '#fa66d5', '#43eefa', '#7dff6f']
+        : id === 'cryo' || id === 'tesla' || id === 'railgun'
+          ? ['#b8efff', '#3be9ff', '#ffffff']
+          : id === 'thunder'
+            ? ['#fff1a1', '#99d6ff']
+            : id === 'sonic'
+              ? ['#ae8dff', '#fc9dff']
+              : ['#eeeeee', '#bcbcc1'];
+    for (let i = 0; i < particles; i++) {
+      const angle = (Math.PI * 2 * i) / particles + (Math.random() - 0.5) * 0.5,
+        speed = 40 + Math.random() * 135;
+      this.specialFx.push({
+        id,
+        x,
+        y,
+        px: x,
+        py: y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.25 + Math.random() * 0.5,
+        max: 0.75,
+        color: colors[i % colors.length],
+        r: 2 + Math.random() * 3,
+      });
+    }
+    if (this.specialFx.length > 150) this.specialFx.splice(0, this.specialFx.length - 150);
+  }
+  explosion(x, y, radius) {
+    this.physics.visualExplosion(x, y, radius);
+    this.shake = Math.min(1, this.shake + 0.12);
+  }
+  minerHit(hurt) {
+    this.hurt = 0.74;
+    this.lastHurt = hurt;
+  }
+  update(dt) {
+    for (const p of this.specialFx) {
+      p.life -= dt;
+      p.px = p.x;
+      p.py = p.y;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 150 * dt;
+    }
+    this.specialFx = this.specialFx.filter((p) => p.life > 0);
+    this.hurt = Math.max(0, (this.hurt || 0) - dt);
+    this.time += dt;
+    this.physics.update(dt, this.width, this.height, this.floor || this.height * 0.78);
+    this.shake = Math.max(0, this.shake - dt * 3.8);
+    this.hurtFlash = Math.max(0, this.hurtFlash - dt * 3.2);
+    for (const f of this.floating) {
+      f.life -= dt;
+      f.y -= dt * 80;
+    }
+    this.floating = this.floating.filter((f) => f.life > 0);
+  }
+  render(state) {
+    const c = this.ctx,
+      w = this.width,
+      h = this.height;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    if (this._stage !== state.stage) {
+      this._stage = state.stage;
+      this.hurt = 0;
+      this.burstStart = null;
+      this.physics.clear();
+      this.floating = [];
+      this.specialFx = [];
+    }
+    const monster = monsterAt(state.stage),
+      bg = this.assets.get(monster.background);
+    if (bg) {
+      const ratio = Math.max(w / bg.width, h / bg.height),
+        iw = bg.width * ratio,
+        ih = bg.height * ratio;
+      c.drawImage(bg, (w - iw) / 2, (h - ih) / 2, iw, ih);
+    } else {
+      const grad = c.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#99743c');
+      grad.addColorStop(0.6, '#6c4c21');
+      grad.addColorStop(1, '#1f160d');
+      c.fillStyle = grad;
+      c.fillRect(0, 0, w, h);
+    }
+    const tint = c.createLinearGradient(0, 0, 0, h);
+    tint.addColorStop(0, 'rgba(35,17,7,.15)');
+    tint.addColorStop(0.3, 'rgba(23,12,4,.08)');
+    tint.addColorStop(1, 'rgba(10,7,4,.42)');
+    c.fillStyle = tint;
+    c.fillRect(0, 0, w, h);
+    const image =
+      monster.animated && Math.floor(this.time * 2.1) % 2
+        ? (this.assets.get(`${monster.sprite}-alt`) ?? this.assets.get(monster.sprite))
+        : this.assets.get(monster.sprite);
+    const naturalRatio = image ? image.width / image.height : 0.75;
+    const { hero, cx, y, ground, width, height, bob, x } = arrange(
+      this.view,
+      state.stage,
+      naturalRatio,
+      this.time,
+    );
+    this.minerRect = hero;
+    const { portrait, scale } = this.view;
+    this.monsterRect = { x, y, width, height };
+    this.floor = ground + 10;
+    for (const shell of this.weaponSystem?.casing || []) {
+      const im = this.assets.get(`${shell.id}-casing`);
+
+      c.save();
+
+      c.translate(shell.x, shell.y);
+      c.rotate(shell.rot);
+      if (im) {
+        const iw = shell.size,
+          ih = iw * (im.height / im.width);
+        c.drawImage(im, -iw / 2, -ih / 2, iw, ih);
+      } else {
+        c.fillStyle = '#e9b76c';
+        c.fillRect(-6, -3, 12, 6);
+      }
+      c.restore();
+    }
+
+    this.#drawMiner(c, state);
+    hitBurst(this, c);
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,.32)';
+    c.beginPath();
+    c.ellipse(cx, ground + 10, Math.max(24, width * 0.42), Math.min(18, height * 0.05), 0, 0, TAU);
+    c.fill();
+    c.restore();
+    if (state.hp > 0) {
+      c.save();
+      const tilt = (this.physics.rot + this.shake * 0.03 * Math.sin(this.time * 37)) * Math.min(1, scale);
+      const halfW = (Math.abs(width * Math.cos(tilt)) + height * Math.abs(Math.sin(tilt))) / 2;
+      const halfH = (Math.abs(height * Math.cos(tilt)) + width * Math.abs(Math.sin(tilt))) / 2;
+      const right = this.view.right - halfW - 4;
+      const lower = (portrait ? ground + 12 * scale : this.view.hud.top - 5) - halfH;
+      const safeX = Math.min(
+        right,
+        Math.max(halfW + 3, cx + (this.shake * 4 + this.physics.offsetX) * scale),
+      );
+      const safeY = Math.max(
+        this.view.start + halfH + 3,
+        Math.min(lower, y + height / 2 + this.physics.offsetY * scale),
+      );
+      this.liveBounds = {
+        left: safeX - halfW,
+        top: safeY - halfH,
+        right: safeX + halfW,
+        bottom: safeY + halfH,
+      };
+      c.translate(safeX, safeY);
+      c.rotate(tilt);
+      const prep = windup(this.weaponSystem);
+      c.translate(width * prep * 0.035, height * prep * 0.027);
+      c.scale(1 - 0.024 * prep, 1 - 0.06 * prep);
+      if (image) {
+        c.drawImage(image, -width * 0.5, -height * 0.5, width, height);
+        const frost = this.weaponSystem;
+        if (frost && (frost.frost || frost.freeze)) {
+          c.save();
+          c.globalAlpha = 0.08 * frost.frost + (0.45 * frost.freeze) / 0.48;
+          c.drawImage(this.#tintedSprite(image, true), -width / 2, -height / 2, width, height);
+          c.restore();
+        }
+        if (this.hurtFlash > 0) {
+          // Red overlay is pre-masked by the monster's alpha on an ISOLATED canvas.
+          // Never source-atop on the main canvas: its already-painted background would turn red.
+          const tint = this.#tintedSprite(image);
+          c.save();
+          c.globalAlpha = Math.min(0.67, this.hurtFlash * 2.4);
+          c.drawImage(tint, -width * 0.5, -height * 0.5, width, height);
+          c.restore();
+        }
+      } else this.#fallback(c, width, height);
+      c.restore();
+    }
+    if (this.weaponSystem?.incoming && state.hp > 0) {
+      const item = this.assets.get(monster.attack);
+      if (item) renderThrow(this, c, monster, item);
+    }
+    this.physics.draw(c);
+    // Keep April's 13-frame timing. Align the rising plume with the fallen mob.
+    if (this.burstStart != null) {
+      const f = BURST[Math.floor((this.time - this.burstStart) * FPS)];
+      const atlas = this.assets.get('april-pop');
+      if (f && atlas) {
+        const size = Math.min(Math.max(height * 1.18, width * 1.05), w * (portrait ? 0.57 : 0.44), h * 0.66);
+        c.save();
+        c.imageSmoothingEnabled = false;
+        c.drawImage(atlas, ...f, Math.round(cx - size * 0.5), Math.round(ground - size * 0.96), size, size);
+        c.restore();
+      }
+    }
+    const sys = this.weaponSystem;
+    if (sys && state.hp > 0) {
+      const { x: rx, y: ry, r } = sys.ring,
+        danger = sys.incoming;
+      c.save();
+      c.translate(rx, ry);
+      const unit = Math.max(0.65, Math.min(1.6, r / 27));
+      if (danger) {
+        const beat = (1 - Math.cos(sys.flightProgress * 8 * Math.PI)) * 0.5;
+        const radius = r + unit * (1 + beat);
+        for (let i = 0; i < 4; i++) {
+          for (const [color, line] of [
+            ['#321609', 10 + beat * 2],
+            ['#fff6d8', 8 + beat * 2],
+            ['#984011', 5.5 + beat * 2],
+          ]) {
+            c.lineWidth = line * unit;
+            c.strokeStyle = color;
+            c.beginPath();
+            c.arc(0, 0, radius, 0.17, Math.PI / 2 - 0.17);
+            c.stroke();
+          }
+          // One shared phase for all four markers. The inner stop never enters the hit zone.
+          c.save();
+          c.translate(0, -r - unit * (6 + 10 * beat));
+          c.scale(unit, unit);
+          c.beginPath();
+          c.moveTo(-6, -9);
+          c.lineTo(6, -9);
+          c.lineTo(6, -5);
+          c.lineTo(0, 1);
+          c.lineTo(-6, -5);
+          c.closePath();
+          c.lineJoin = 'round';
+          c.lineWidth = 4;
+          c.strokeStyle = '#321609';
+          c.stroke();
+          c.lineWidth = 2;
+          c.strokeStyle = '#fff6d8';
+          c.stroke();
+          c.fillStyle = '#984011';
+          c.fill();
+          c.restore();
+          c.rotate(Math.PI / 2);
+        }
+        c.fillStyle = '#fff6d8';
+        c.fillRect(-4 * unit, -4 * unit, 8 * unit, 8 * unit);
+        c.fillStyle = '#984011';
+        c.fillRect(-3 * unit, -3 * unit, 6 * unit, 6 * unit);
+      } else {
+        c.rotate(this.time * 0.45);
+        for (const [color, line] of [
+          ['#452209cc', 7],
+          ['#ffe05c', 4],
+          ['#fffbd9', 1],
+        ]) {
+          c.strokeStyle = color;
+          c.lineWidth = line * unit;
+          for (let i = 0; i < 4; i++) {
+            c.beginPath();
+            c.arc(0, 0, r, 0.12, 1.45);
+            c.stroke();
+            c.rotate(TAU / 4);
+          }
+        }
+        c.fillStyle = '#ffce38';
+        c.fillRect(-3 * unit, -3 * unit, 6 * unit, 6 * unit);
+      }
+      c.restore();
+    }
+    c.save();
+    for (const p of this.specialFx) {
+      c.globalAlpha = Math.min(1, p.life / 0.3);
+      c.fillStyle = p.color;
+      c.shadowBlur = p.id === 'firework' ? 10 : 5;
+      c.shadowColor = p.color;
+      c.beginPath();
+      c.arc(p.x, p.y, p.r, 0, TAU);
+      c.fill();
+    }
+    c.restore();
+    c.save();
+    for (const f of this.floating) {
+      c.globalAlpha = Math.max(0, f.life / 0.82);
+      c.font = `400 ${Math.max(19, Math.min(33, w * 0.045))}px Rubik,Arial`;
+      c.textAlign = 'center';
+      c.lineWidth = 5;
+      c.strokeStyle = '#392219';
+      c.strokeText(f.text, f.x, f.y);
+      c.fillStyle = f.killed || f.weak ? '#ffd63c' : '#fff';
+      c.fillText(f.text, f.x, f.y);
+    }
+    c.restore();
+    if (this.weaponSystem) this.drawWeapon(c, state);
+  }
+  drawWeapon(c, state) {
+    const sys = this.weaponSystem,
+      w = this.width;
+    const id = state.equipped,
+      aim = sys.aim ?? this.center;
+    for (const spark of sys.rebounds) {
+      c.save();
+      c.translate(spark.x, spark.y);
+      c.rotate(Math.atan2(spark.vy, spark.vx));
+      c.globalAlpha = Math.min(1, spark.life / 0.14);
+      c.lineCap = 'round';
+      c.strokeStyle = '#ff9e1b';
+      c.lineWidth = 3.5;
+      c.beginPath();
+      c.moveTo(-26, 0);
+      c.lineTo(0, 0);
+      c.stroke();
+      c.strokeStyle = '#fffcc5';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(-20, 0);
+      c.lineTo(1, 0);
+      c.stroke();
+      c.restore();
+    }
+    if (id === 'tap') {
+      if (sys.kick > 0.05 && sys.aim) {
+        c.save();
+        c.globalAlpha = sys.kick;
+        c.lineWidth = 5 * sys.kick;
+        c.strokeStyle = '#b9fffa';
+        c.shadowColor = '#16fbff';
+        c.shadowBlur = 8;
+        c.translate(aim.x, aim.y);
+        c.rotate(0.7);
+        c.beginPath();
+        c.moveTo(-12, -44);
+        c.quadraticCurveTo(14, 0, -12, 44);
+        c.stroke();
+        c.restore();
+      }
+    }
+    const pose = this.weaponPose(id, aim);
+    if (pose?.image) {
+      c.save();
+      c.translate(pose.ox, pose.oy);
+      c.rotate(pose.rotation);
+      c.globalAlpha = 0.98;
+      if (id === 'sawlauncher' || id === 'sonic') {
+        c.beginPath();
+        c.rect(
+          0,
+          0,
+          pose.width * (id === 'sawlauncher' ? 0.965 : 1),
+          pose.height * (id === 'sonic' ? 0.966 : 1),
+        );
+        c.clip();
+      }
+      c.drawImage(pose.image, 0, 0, pose.width, pose.height);
+      c.restore();
+    }
+    c.save();
+    c.lineCap = 'round';
+    for (const b of sys.bullets) {
+      if (b.kind === 'bullet') {
+        if (b.id === 'flamethrower') {
+          const angle = Math.atan2(b.y - b.oy, b.x - b.ox),
+            length = Math.hypot(b.x - b.ox, b.y - b.oy);
+          c.save();
+          c.translate(b.ox, b.oy);
+          c.rotate(angle);
+          c.globalCompositeOperation = 'lighter';
+          for (let i = 0; i < 18; i++) {
+            const u = i / 18,
+              v = 3 + Math.min(24, this.width * 0.021) * u;
+            c.globalAlpha = 0.6 - 0.25 * u;
+            c.fillStyle = i < 3 ? '#ffeaa0' : i < 10 ? '#ff8b16' : '#de3810';
+            c.beginPath();
+            c.arc(
+              u * length,
+              Math.sin(i * 4 + this.time * 41) * v * 0.5,
+              v * (0.8 + 0.28 * Math.sin(i + this.time * 20)),
+              0,
+              TAU,
+            );
+            c.fill();
+          }
+          c.restore();
+        }
+        if (['rifle', 'pistol', 'shotgun', 'awp', 'minigun'].includes(b.id)) {
+          const dx = b.x - b.ox,
+            dy = b.y - b.oy;
+          c.save();
+          c.lineWidth = 2;
+          c.strokeStyle = '#ffde89';
+          c.globalAlpha = 0.77;
+          c.beginPath();
+          // Keep the first visible trajectory segment connected to the captured frame.
+          if (b.age <= 0.05) c.moveTo(b.ox, b.oy);
+          else c.moveTo(b.x - dx * 0.18, b.y - dy * 0.18);
+          c.lineTo(b.x, b.y);
+          c.stroke();
+          c.restore();
+        }
+        if (b.id === 'tesla' || b.id === 'railgun') {
+          c.save();
+          c.strokeStyle = b.color;
+          c.globalAlpha = 0.73;
+          c.lineWidth = 3;
+          c.beginPath();
+          c.moveTo(b.ox, b.oy);
+          for (let i = 1; i <= 9; i++)
+            c.lineTo(
+              b.ox + ((b.x - b.ox) * i) / 9,
+              b.oy + ((b.y - b.oy) * i) / 9 + (b.id === 'tesla' ? (i % 2 ? -6 : 6) : 0),
+            );
+          c.stroke();
+          c.restore();
+        }
+        const im = this.assets.get(
+          b.id === 'minigun'
+            ? 'minigun-projectile'
+            : b.id === 'sawlauncher'
+              ? 'sawlauncher-projectile'
+              : b.id === 'tesla'
+                ? 'tesla-projectile'
+                : `${b.id}-projectile`,
+        );
+        c.save();
+        c.translate(b.x, b.y);
+        c.rotate(Math.atan2(b.vy, b.vx));
+        if (b.id === 'flamethrower') {
+          const r = 8 + Math.random() * 8;
+          c.globalAlpha = 0.6 + Math.random() * 0.35;
+          c.fillStyle = ['#ffdd6b', '#ff8c23', '#ff4720'][Math.floor(Math.random() * 3)];
+          c.shadowColor = '#ff6a15';
+          c.shadowBlur = 15;
+          c.beginPath();
+          c.arc(0, 0, r, 0, TAU);
+          c.fill();
+        } else if (b.id === 'cryo') {
+          c.fillStyle = '#1bbbdc';
+          c.strokeStyle = '#ceffff';
+          c.lineWidth = 2;
+          c.beginPath();
+          c.moveTo(13, 0);
+          c.lineTo(-2, 7);
+          c.lineTo(-13, 0);
+          c.lineTo(-2, -7);
+          c.closePath();
+          c.fill();
+          c.stroke();
+          c.fillStyle = '#edffff';
+          c.fillRect(-8, -1.5, 17, 3);
+          c.fillRect(-22, -2, 6, 4);
+        } else if (b.id === 'thunder' && this.assets.get('thunder')) {
+          const hammer = this.assets.get('thunder'),
+            size = 52;
+          c.rotate(b.age * 10);
+          c.shadowColor = '#e6f4ff';
+          c.shadowBlur = 18;
+          c.drawImage(hammer, -size * 0.42, -size * 0.5, size * 0.84, size);
+        } else if (b.id === 'railgun' || b.id === 'tesla' || b.id === 'sonic' || b.id === 'thunder') {
+          const color = b.color;
+          c.strokeStyle = color;
+          c.shadowColor = color;
+          c.shadowBlur = 14;
+          c.lineWidth = b.id === 'railgun' ? 6 : b.id === 'sonic' ? 4 : 3;
+          c.beginPath();
+          c.moveTo(-20, 0);
+          if (b.id === 'tesla') {
+            c.lineTo(-7, -6 + Math.sin(this.time * 61) * 4);
+            c.lineTo(1, 4);
+            c.lineTo(9, 0);
+          } else c.lineTo(9, 0);
+          c.stroke();
+          if (b.id === 'sonic') {
+            c.beginPath();
+            c.strokeStyle = '#d7a9ff';
+            c.arc(0, 0, Math.max(7, 10 + b.age * 24), 0, TAU);
+            c.stroke();
+          }
+        } else if (im) {
+          const iw = b.id === 'sawlauncher' ? 37 : b.id === 'awp' ? 24 : b.id === 'shotgun' ? 14 : 16,
+            ih = (iw * im.height) / im.width;
+          c.rotate(b.id === 'sawlauncher' ? b.age * 18 : 0);
+          c.drawImage(im, -iw * 0.5, -ih * 0.5, iw, ih);
+        } else {
+          c.strokeStyle = b.color;
+          c.lineWidth = Math.min(5, Math.max(1.5, w * 0.004));
+          c.beginPath();
+          c.moveTo(b.prevX - b.x, b.prevY - b.y);
+          c.lineTo(0, 0);
+          c.stroke();
+        }
+        c.restore();
+      } else {
+        const key = b.kind === 'grenade' ? 'grenade' : 'tank-shell',
+          im = this.assets.get(key);
+        const sz = b.kind === 'grenade' ? 17 : 27;
+        c.save();
+        c.translate(b.x, b.y);
+        c.rotate(Math.atan2(b.vy, b.vx));
+        if (im) {
+          const ih = (sz * im.height) / im.width;
+          c.drawImage(im, -sz / 2, -ih / 2, sz, ih);
+        } else {
+          c.fillStyle = b.color;
+          c.fillRect(-sz / 2, -sz / 4, sz, sz / 2);
+        }
+        c.restore();
+      }
+    }
+    for (const f of sys.flares) {
+      const fx = f;
+      const im = this.assets.get(`${f.id}-muzzle-0`),
+        alpha = Math.max(0, f.life / f.max);
+      c.globalAlpha = alpha;
+      const radius = 32 * this.view.scale;
+      if (im) c.drawImage(im, fx.x - radius, fx.y - radius, 2 * radius, 2 * radius);
+      else {
+        c.fillStyle = '#ffdc8e';
+        c.beginPath();
+        c.arc(fx.x, fx.y, 13 * alpha, 0, TAU);
+        c.fill();
+      }
+    }
+    c.globalAlpha = 1;
+    if (id !== 'tap' && sys.aim && sys.held) {
+      c.strokeStyle = '#FF8800';
+      c.lineWidth = 1.75;
+      c.globalAlpha = 0.88;
+      c.beginPath();
+      c.arc(aim.x, aim.y, 8, 0, TAU);
+      c.moveTo(aim.x - 14, aim.y);
+      c.lineTo(aim.x - 5, aim.y);
+      c.moveTo(aim.x + 5, aim.y);
+      c.lineTo(aim.x + 14, aim.y);
+      c.moveTo(aim.x, aim.y - 14);
+      c.lineTo(aim.x, aim.y - 5);
+      c.moveTo(aim.x, aim.y + 5);
+      c.lineTo(aim.x, aim.y + 14);
+      c.stroke();
+    }
+    c.restore();
+  }
+  weaponPose(id, aim = this.center) {
+    return poseFor(this, id, aim);
+  }
+  muzzlePoint(id, aim = this.center) {
+    return this.weaponPose(id, aim)?.muzzle ?? this.weaponHandPoint();
+  }
+  weaponHandPoint() {
+    const miner = minerAtStage(this._stage < 0 ? 0 : this._stage);
+    const r = this.minerRect;
+    return { x: r.x + r.width * (miner.handX ?? 0.8), y: r.y + r.height * (miner.handY ?? 0.51) };
+  }
+  #tintedSprite(image, ice = false) {
+    const cache = ice ? (this.iceCache ??= new WeakMap()) : this.hurtTintCache;
+    const old = cache.get(image);
+    if (old) return old;
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth || image.width;
+    canvas.height = image.naturalHeight || image.height;
+    const cc = canvas.getContext('2d');
+    cc.clearRect(0, 0, canvas.width, canvas.height);
+    cc.drawImage(image, 0, 0);
+    cc.globalCompositeOperation = 'source-in';
+    cc.fillStyle = ice ? '#4edfff' : '#ff3030';
+    cc.fillRect(0, 0, canvas.width, canvas.height);
+    cc.globalCompositeOperation = 'source-over';
+    cache.set(image, canvas);
+    return canvas;
+  }
+  #drawMiner(c, state) {
+    const miner = minerAtStage(state.stage),
+      img = this.assets.get(miner.sprite);
+    const { x, y, width, height } = this.minerRect,
+      cx = x + width / 2,
+      ground = y + height - 10;
+    c.save();
+    c.fillStyle = 'rgba(0,0,0,.28)';
+    c.beginPath();
+    c.ellipse(cx, ground + 10, Math.max(22, width * 0.34), Math.min(14, height * 0.04), 0, 0, TAU);
+    c.fill();
+    c.restore();
+    if (img) {
+      c.save();
+      const push = this.hurt ? Math.sin(Math.PI * Math.min(1, (0.74 - this.hurt) / 0.29)) : 0;
+      c.translate(cx, y + height);
+      c.scale(1 - 0.058 * push, 1 - 0.092 * push);
+      c.translate(-cx, -y - height);
+      c.translate(2 * cx, 0);
+      c.scale(-1, 1);
+      c.drawImage(img, ...miner.frame, x, y, width, height);
+      if (this.hurt) {
+        c.globalAlpha = Math.min(0.76, this.hurt * 1.37);
+        c.drawImage(this.#tintedSprite(img), ...miner.frame, x, y, width, height);
+      }
+      c.restore();
+    } else this.#fallbackMiner(c, x, y, width, height);
+  }
+  #fallback(c, w, h) {
+    c.fillStyle = '#41b596';
+    c.fillRect(-w * 0.27, -h * 0.5, w * 0.54, h * 0.4);
+    c.fillStyle = '#2b744b';
+    c.fillRect(-w * 0.32, -h * 0.1, w * 0.64, h * 0.6);
+    c.fillStyle = '#1d261d';
+    c.fillRect(-w * 0.18, -h * 0.38, w * 0.1, h * 0.07);
+    c.fillRect(w * 0.08, -h * 0.38, w * 0.1, h * 0.07);
+  }
+  #fallbackMiner(c, x, y, w, h) {
+    c.fillStyle = '#d1a27f';
+    c.fillRect(x + w * 0.2, y, w * 0.34, h * 0.22);
+    c.fillStyle = '#4aa2ba';
+    c.fillRect(x + w * 0.14, y + h * 0.2, w * 0.44, h * 0.38);
+    c.fillStyle = '#4053a6';
+    c.fillRect(x + w * 0.18, y + h * 0.58, w * 0.14, h * 0.38);
+    c.fillRect(x + w * 0.4, y + h * 0.58, w * 0.14, h * 0.38);
+  }
+}
+function formatShort(n) {
+  if (n < 1000) return String(n);
+  if (n < 1e6) return `${trim(n / 1e3)}K`;
+  if (n < 1e9) return `${trim(n / 1e6)}M`;
+  return `${trim(n / 1e9)}B`;
+}
+function trim(n) {
+  return Number.isInteger(n) ? String(n) : n.toFixed(n < 10 ? 2 : 1).replace(/\.?0+$/, '');
+}
+
+return {SceneRenderer,formatShort};})();
+const m18=(()=>{
+const { asset }=m3;
+const { WEAPONS, weaponById }=m5;
+const { monsterAt, MONSTERS }=m4;
+const { minerAtStage }=m10;
+const { today, day, progress, mastered }=m8;
+const { cap, price, MAX_POWER, damage, score, prize, stageOf, maxHP, lap }=m9;
+const { formatShort:short }=m14;
+const { MANIFEST }=m2;
+const $ = (id) => document.getElementById(id);
+const put = (key, v) => {
+  const a = $(key);
+  if (a.textContent !== String(v)) a.textContent = v;
+};
+const thumb = (id) =>
+  asset('assets/' + (['railgun', 'cryo'].includes(id) ? 'special' : 'thumb') + '/' + id + '.webp');
+const pic = (id) => '<img loading="lazy" alt="" src="' + thumb(id) + '">';
+const cash = (n) => '<img src="' + asset('assets/ui/coin.webp') + '" alt="монет">' + fmt(n);
+const fmt = (n) => n.toLocaleString('ru-RU');
+const tabs = { shop: 'Оружие', quests: 'Бонусы', book: 'Прогресс', store: 'Донат', rating: 'Рейтинг' };
+class UI {
+  constructor(game) {
+    this.g = game;
+    this.tab = '';
+    this.signature = '';
+    this.noticeTimer = null;
+  }
+  toast(msg) {
+    clearTimeout(this.noticeTimer);
+    put('toast', msg);
+    $('toast').hidden = false;
+    this.noticeTimer = setTimeout(() => ($('toast').hidden = true), 1550);
+  }
+  draw() {
+    const { s, sys, stage, net, main } = this.g;
+    const w = weaponById(s.equipped),
+      a = sys.slot(),
+      m = monsterAt(stage),
+      hero = minerAtStage(stage).name;
+    const sig = [s.practice, stage, s.equipped, s.owned.join(), lap(s.kills)].join('/');
+    if (sig !== this.signature) {
+      this.signature = sig;
+      put(
+        'level',
+        s.practice
+          ? 'Тренировка • Выйти'
+          : (lap(s.kills) ? 'Круг ' + (1 + lap(s.kills)) + '  •  ' : '') +
+              (m.boss ? 'Босс ' : 'Уровень ') +
+              (stage + 1) +
+              ' / 25',
+      );
+      put('versus', hero + ' vs ' + m.name);
+      put('hero', hero);
+      put('mob', m.name + (m.zone === 'Реванш' ? ' II' : ''));
+      $('held').src = thumb(w.id);
+      $('held').classList.toggle('rail', w.id === 'railgun');
+      $('ammo').querySelector('svg').style.visibility = w.magazine ? 'visible' : 'hidden';
+      const d = $('dock'),
+        x = d.scrollLeft,
+        y = d.scrollTop;
+      d.innerHTML = WEAPONS.map((g) => {
+        const yes = s.owned.includes(g.id),
+          locked = !yes;
+        return (
+          '<button data-equip="' +
+          g.id +
+          '" title="' +
+          g.name +
+          '" class="' +
+          (w.id === g.id ? 'selected' : locked ? 'locked' : '') +
+          '">' +
+          pic(g.id) +
+          (locked ? '<svg><use href="#lock"/></svg>Ур. ' + g.level : g.name) +
+          '</button>'
+        );
+      }).join('');
+      d.scrollLeft = x;
+      d.scrollTop = y;
+      d.querySelector('.selected').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    put('cash', main.coins <= 9999999 ? fmt(main.coins) : short(main.coins));
+    put('wallet', main.coins > 9999999 ? short(main.coins) : fmt(main.coins));
+    $('mute').classList.toggle('off', !main.sound);
+    $('quests').classList.toggle(
+      'ready',
+      today(main, day(net.now())).some((t) => t.ready && !t.got),
+    );
+    const hp = sys.locked ? 0 : s.hp,
+      mx = maxHP(sys.locked ? s.kills - 1 : s.kills);
+    $('hp1').style.width = s.hero + '%';
+    $('hp2').style.width = (hp / mx) * 100 + '%';
+    put('h1', sys.stun ? '' : s.hero + ' / 100');
+    if (sys.stun) $('hp1').style.width = (1 - sys.stun / 1.6) * 100 + '%';
+    const hpText = fmt(hp) + ' / ' + fmt(mx);
+    put('h2', hpText);
+    $('h2').classList.toggle('long', hpText.length > 15);
+    $('ammo').disabled = !w.magazine || a.ammo === w.magazine || !!a.loading;
+    put('load', a.loading ? a.loading.toFixed(1) + ' с' : w.magazine ? a.ammo + ' / ' + w.magazine : 'Взмах');
+    const n = damage(s, w.id),
+      display = n < 10 ? String(Math.round(n * 10) / 10).replace('.', ',') : fmt(Math.round(n));
+    put('stat', (w.pellets > 1 ? w.pellets + ' × ' : '') + display + ' урона');
+    $('stat').classList.toggle('long', $('stat').textContent.length > 11);
+    $('stat').classList.toggle('dense', $('stat').textContent.length > 13);
+    $('load').classList.toggle('long', $('load').textContent.length >= 8);
+    const frac = a.loading
+      ? 1 - a.loading / w.reload
+      : w.magazine
+        ? a.ammo / w.magazine
+        : ((a.count % 3) + 1) / 3;
+    $('ammo').style.setProperty('--value', 100 * frac + '%');
+    const full = s.power >= cap(s),
+      cost = price(s);
+    put('buff', s.practice ? 'Выйти' : full ? 'Сила ' + s.power : 'ПРОКАЧКА');
+    $('priceLine').classList.toggle('info', full || !!s.practice);
+    put(
+      'cost',
+      s.practice ? 'В кампанию' : full ? (s.power === MAX_POWER ? 'Максимум' : 'После победы') : fmt(cost),
+    );
+    $('cost').classList.toggle('long', !full && cost >= 10000);
+    $('power').title = s.practice ? 'Вернуться в кампанию' : 'Урон всего арсенала +7%';
+    $('power').disabled = !s.practice && (full || cost > s.coins || sys.locked);
+  }
+  open(tab, focus) {
+    const g = this.g,
+      { main: s, net } = g;
+    if (g.s.practice && tab !== 'menu') {
+      if (tab === 'book') g.exit();
+      else this.toast('Сначала выйди из тренировки');
+      return;
+    }
+    if (g.busy || g.sys.locked) return;
+    const pos = this.tab === tab ? $('content').scrollTop : 0;
+    this.tab = tab;
+    $('shade').hidden = false;
+    g.pause();
+    this.draw();
+    put(
+      'heading',
+      tab === 'menu' ? 'Пауза' : tab === 'win' ? 'Круг пройден!' : tab === 'shop' ? 'Магазин' : tabs[tab],
+    );
+    $('tabs').hidden = ['menu', 'win'].includes(tab);
+    $('tabs').innerHTML = Object.entries(tabs)
+
+      .map(
+        ([k, v]) =>
+          '<button class="' + (k === tab ? 'selected' : '') + '" data-tab="' + k + '">' + v + '</button>',
+      )
+      .join('');
+    const wasMaster = mastered(s);
+    $('panel').dataset.page = tab;
+    let html = '';
+    if (tab === 'shop') {
+      const full = s.power >= cap(s);
+      html = `<div class="boost"><b>Общая сила · ${s.power}</b><span>+7% всему оружию</span>
+      <button data-action="up" class="gold" ${full || s.coins < price(s) ? 'disabled' : ''}>
+      ${full ? (s.power === MAX_POWER ? 'Максимум' : 'После победы') : $('power').querySelector('svg').outerHTML + cash(price(s))}</button></div><div class="armory">`;
+      for (const w of WEAPONS) {
+        const owned = s.owned.includes(w.id),
+          active = w.id === s.equipped,
+          master = w.id === 'tank' && wasMaster;
+        html += `<article id="card-${w.id}" class="tile ${master ? 'master' : ''} ${active ? 'using' : owned ? '' : 'later'}">
+          <b>${master ? 'Салютный танк' : w.name}</b>
+          <div class="art">${pic(w.id)}</div>
+          <small>${w.pellets > 1 ? '7 × ' : ''}${fmt(Math.round(damage(s, w.id) * 10) / 10)} урона</small>
+          <button data-equip="${w.id}" class="${active ? 'chosen' : owned ? 'gold' : 'closed'}" ${active || !owned ? 'disabled' : ''}>${active ? 'В руках' : owned ? 'Выбрать' : '<svg><use href="#lock"/></svg>Ур. ' + w.level}</button></article>`;
+      }
+      html += '</div>';
+    } else if (tab === 'book') {
+      const p = progress(s);
+      const stats = [
+        ['Победы', p.wins, 25],
+        ['Оружие', p.items, WEAPONS.length],
+        ['Бонусы', p.goals, 4],
+      ];
+      html = `<div class="summary"><div><b>Пройдено ${p.percent}%</b><div class="bar"><i style="width:${p.percent}%"></i></div></div>
+        <div class="steps">${stats.map(([label, n, max]) => `<span>${label}<b>${n} / ${max}</b></span>`).join('')}</div></div>
+        <div class="reward ${wasMaster ? 'won' : ''}">${pic('tank')}<div><b>${wasMaster ? 'Салютный танк открыт!' : 'За 100% — салютный танк'}</b>
+        <p>${wasMaster ? 'Каждое попадание даёт ещё три взрыва по 12% урона.' : 'Пройди 25 уровней, открой всё оружие и забери каждый из четырёх бонусов хотя бы раз.'}</p></div>
+        ${wasMaster ? '<button class="gold" data-equip="tank">Выбрать</button>' : ''}</div>
+        <h2>Пройденные бои</h2><p>Нажми на побеждённого моба для тренировки без наград.</p><div class="book">`;
+      for (const m of MONSTERS) {
+        const open = m.stage < s.kills;
+        html += `<button data-practice="${m.stage}" ${open ? '' : 'disabled'}><span>${m.stage + 1}${m.boss ? ' • БОСС' : ''}</span>
+          <img loading="lazy" src="${asset(MANIFEST[m.sprite].url)}" alt="">${m.stage > s.kills ? '???' : m.name + (m.zone === 'Реванш' ? ' II' : '')}</button>`;
+      }
+      html += '</div>';
+    } else if (tab === 'quests') {
+      const goals = today(s, day(net.now()));
+      const icons = [
+        '<svg><use href="#gift"/></svg>',
+        '<img src="' + asset(MANIFEST['mob-0'].url) + '" alt="">',
+        '<i class="bull"></i>',
+        pic('tap'),
+      ];
+      html =
+        '<div class="row"><b>Бонусы дня</b><span>Обновление в 00:00 МСК</span></div><div class="tasks">' +
+        goals
+          .map(
+            (q, i) =>
+              `<article class="tile ${q.ready && !q.got ? 'ready' : ''}"><b>${q.name}</b><div class="art">${icons[i]}</div>
+        <small>${q.value} / ${q.goal} ${s.milestones & (1 << i) ? ' · ✓' : ''}</small>
+        <button class="${q.got ? 'chosen' : q.ready ? 'gold' : 'closed'}" data-claim="${i}" ${q.got || !q.ready ? 'disabled' : ''}>${q.got ? 'Получено' : cash(q.amount)}</button></article>`,
+          )
+          .join('') +
+        '</div><p class="footnote">Галочка отмечает бонус, который уже засчитан в общий прогресс.</p>';
+    } else if (tab === 'rating') {
+      html = `<div class="row"><b>Твои очки</b><b>${fmt(score(s))}</b></div>
+        <p>Победа приносит 100 очков, босс даёт ещё 250. За полный круг — 4 000 очков.</p>
+        <h2>Общий рейтинг</h2><div id="leaders">Загружаем рейтинг…</div>`;
+      const request = (this.ratingRead = (this.ratingRead || 0) + 1);
+      net.top().then((data) => {
+        const list = $('leaders');
+        if (!list || request !== this.ratingRead) return;
+        list.textContent = data?.entries?.length
+          ? ''
+          : data
+            ? 'Пока нет результатов.'
+            : net.sdk
+              ? 'Рейтинг временно недоступен.'
+              : 'Общий рейтинг доступен в Яндекс Играх.';
+        for (const entry of data?.entries || []) {
+          const row = document.createElement('div');
+          row.className = 'row' + (entry.rank <= 3 ? ' podium' : '');
+          const place = document.createElement('b'),
+            name = document.createElement('span'),
+            val = document.createElement('b');
+          place.textContent = entry.rank;
+          name.textContent = entry.player?.publicName || 'Игрок';
+          val.textContent = fmt(entry.score);
+          row.append(place, name, val);
+          list.append(row);
+        }
+      });
+    } else if (tab === 'store') {
+      const demo = !net.sdk;
+      const packs = demo ? [{ amount: 250 }, { amount: 5000 }] : net.catalog;
+      html =
+        '<div class="packs">' +
+        packs
+          .map(
+            (p) => `<article class="tile"><b>${fmt(p.amount)} монет</b>
+        <div class="art pile">${('<img src="' + asset('assets/ui/coin.webp') + '" alt="">').repeat(p.amount < 500 ? 1 : 3)}</div>
+        ${demo ? '<small>В Яндекс Играх</small>' : '<button class="gold" data-pay="' + p.id + '">' + fmt(Number(p.price)) + ' <img class="yan" alt="Ян"></button>'}</article>`,
+          )
+          .join('') +
+        '</div>';
+      if (demo)
+        html +=
+          '<p class="footnote">В локальной версии покупки отключены. Цены в Янах появятся на площадке.</p>';
+      else if (!packs.length)
+        html +=
+          '<p class="footnote">' +
+          (!net.auth ? 'Для покупок войди в аккаунт Яндекса.' : 'Сейчас нет доступных наборов.') +
+          '</p>';
+      if (net.sdk?.adv?.showRewardedVideo)
+        html +=
+          '<div class="row"><b>Бонус за видео</b><button data-action="ad" class="gold">Смотреть • ' +
+          cash(prize(s)) +
+          '</button></div>';
+    } else if (tab === 'win') {
+      html =
+        '<div class="center"><h2>Все 25 уровней пройдены</h2><p>' +
+        (wasMaster ? 'Салютный танк открыт! ' : '') +
+        'Твой рейтинг — ' +
+        fmt(score(s)) +
+        '. Оружие и общая сила сохраняются. В новом круге у мобов больше здоровья.</p><button class="gold play" data-action="resume">Начать круг ' +
+        (lap(s.kills) + 1) +
+        '</button></div>';
+    } else {
+      html =
+        '<div class="center"><h2>Как играть</h2><p>Нажми на моба или удерживай для серии ударов. Попади в кольцо, когда появятся четыре пульсирующие метки, чтобы прервать атаку. При потере всех ОЗ герой отдыхает 1,6 секунды.</p><p>Выбери оружие на панели. Нажми на патроны для перезарядки. Каждое улучшение даёт +7% урона всему арсеналу. За каждый бой доступны два новых улучшения до предела силы. Новое оружие открывается бесплатно.</p><p>На клавиатуре — 1–9, R и Esc.</p><p>' +
+        (g.save.local ? 'Игра сохраняется на устройстве.' : 'Локальное сохранение недоступно.') +
+        '</p><button class="gold play" data-action="resume">Продолжить</button></div>';
+    }
+    $('content').innerHTML = html;
+    $('content').scrollTop = pos;
+    document.querySelectorAll('.yan').forEach((el, i) => {
+      if (net.catalog[i]?.icon) el.src = net.catalog[i].icon;
+      else el.replaceWith(document.createTextNode('Ян'));
+    });
+    if (focus) {
+      const card = $('card-' + focus);
+      if (card) {
+        card.scrollIntoView({ block: 'nearest' });
+        card.classList.add('focus');
+      }
+    } else if (tab === 'shop' && !pos) $('content').scrollTop = 0;
+  }
+  close() {
+    if (this.g.busy) return;
+    this.tab = '';
+    $('shade').hidden = true;
+    this.g.pause();
+  }
+}
+
+return {UI,$};})();
+const m20=(()=>{
+const board = 'mvm_points_v3';
+const cloudKey = 'mvm3_progress';
+const products = { mvm3_coins_250: 250, mvm3_coins_5000: 5000 };
+
+return {board,cloudKey,products};})();
+const m19=(()=>{
+const { board, cloudKey, products }=m20;
+const limit = (promise, ms = 4500) =>
+  Promise.race([promise, new Promise((_, fail) => setTimeout(() => fail(new Error('timeout')), ms))]);
+class YandexServices {
+  constructor() {
+    this.uid = 'local';
+    this.catalog = [];
+    this.cloud = false;
+    this.paused = false;
+    this.pending = 0;
+    this.posted = 0;
+  }
+  now() {
+    return Math.floor(this.sdk?.serverTime?.() || Date.now());
+  }
+  async init(pause) {
+    try {
+      if (!window.YaGames) {
+        if (location.hostname.endsWith('.github.io') || globalThis.__pack || ['localhost', '127.0.0.1', ''].includes(location.hostname)) return;
+        await limit(
+          new Promise((ok, fail) => {
+            const t = document.createElement('script');
+            t.src = '/sdk.js';
+            t.onload = ok;
+            t.onerror = fail;
+            document.head.append(t);
+          }),
+        );
+      }
+      const sdk = (this.sdk = await limit(window.YaGames.init()));
+      this.lang = sdk.environment?.i18n?.lang || 'ru';
+      for (const name of ['game_api_pause', 'game_api_resume'])
+        sdk.on?.(name, () => {
+          this.paused = name === 'game_api_pause';
+          pause();
+        });
+      this.player = await limit(sdk.getPlayer());
+      const id = this.player.getUniqueID();
+      if (!id) return;
+      this.uid = 'ya-' + id;
+      this.auth = this.player.isAuthorized();
+      const data = await limit(this.player.getData([cloudKey, 'mvm2_sdk9_progress']));
+      this.remote = data[cloudKey];
+      this.old = data.mvm2_sdk9_progress;
+      this.cloud = true;
+    } catch {}
+  }
+  ready() {
+    try {
+      this.sdk?.features?.LoadingAPI?.ready();
+    } catch {}
+  }
+  gameplay(on) {
+    if (this.playing === on) return;
+    this.playing = on;
+    try {
+      this.sdk?.features?.GameplayAPI?.[on ? 'start' : 'stop']();
+    } catch {}
+  }
+  push(data) {
+    return this.player.setData({ [cloudKey]: data }, true);
+  }
+  submit(points) {
+    if (!this.cloud || !this.auth || !this.sdk?.leaderboards || points <= this.posted) return;
+    this.pending = Math.max(this.pending, points);
+    if (this.sending) return;
+    this.sending = true;
+    setTimeout(
+      async () => {
+        const value = this.pending;
+        try {
+          if (await this.sdk.isAvailableMethod('leaderboards.setScore')) {
+            await this.sdk.leaderboards.setScore(board, value);
+            this.posted = value;
+            this.cache = null;
+          }
+        } catch {}
+        this.sending = false;
+        if (this.pending > value) this.submit(this.pending);
+      },
+      Math.max(0, 1100 - (Date.now() - (this.sent || 0))),
+    );
+    this.sent = Math.max(Date.now(), (this.sent || 0) + 1100);
+  }
+  async top() {
+    if (!this.sdk?.leaderboards) return null;
+    if (Date.now() - this.lastRead < 16000) return this.cache;
+    this.lastRead = Date.now();
+    try {
+      return (this.cache = await limit(
+        this.sdk.leaderboards.getEntries(board, {
+          includeUser: !!this.auth,
+          quantityAround: 2,
+          quantityTop: 10,
+        }),
+      ));
+    } catch {
+      return null;
+    }
+  }
+  async store(s, save) {
+    if (!this.cloud || !this.auth) return;
+    try {
+      this.pay = await limit(this.sdk.getPayments({ signed: false }));
+      const pending = await limit(this.pay.getPurchases());
+      for (const p of pending) if (Object.hasOwn(products, p.productID)) await this.grant(s, save, p);
+      const list = await limit(this.pay.getCatalog());
+      this.catalog = list
+        .filter((p) => Object.hasOwn(products, p.id) && p.priceValue)
+        .map((p) => ({
+          id: p.id,
+          amount: products[p.id],
+          price: p.priceValue,
+          icon: p.getPriceCurrencyImage?.('small'),
+        }));
+    } catch {}
+  }
+  async grant(s, save, p) {
+    const token = p.purchaseToken;
+    if (typeof token !== 'string' || !token || !Object.hasOwn(products, p.productID) || !this.cloud)
+      return false;
+    if (!s.tokens.includes(token)) {
+      s.tokens.push(token);
+      s.coins += products[p.productID];
+    }
+    if (!(await limit(save.write(s, true), 10000))) return false;
+    await limit(this.pay.consumePurchase(token), 10000);
+    return true;
+  }
+  async buy(id, s, save) {
+    if (!this.catalog.some((p) => p.id === id) || this.busy) return false;
+    this.busy = true;
+    try {
+      return await this.grant(s, save, await this.pay.purchase({ id }));
+    } catch {
+      return false;
+    } finally {
+      this.busy = false;
+    }
+  }
+  reward(award, close) {
+    let done = false,
+      got = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        close(got);
+      }
+    };
+    try {
+      this.sdk.adv.showRewardedVideo({
+        callbacks: {
+          onRewarded: () => {
+            if (!done && !got) {
+              got = true;
+              award();
+            }
+          },
+          onClose: finish,
+          onError: finish,
+        },
+      });
+    } catch {
+      finish();
+    }
+  }
+}
+
+return {YandexServices};})();
+const m0=(()=>{
+const { BURST, FPS }=m1;
+const { AssetLoader }=m2;
+const { AudioBus }=m6;
+const { SaveManager }=m7;
+const { day, today, claim, upgrade, equip, mastered }=m8;
+const { stageOf, maxHP, score, prize }=m9;
+const { monsterAt }=m4;
+const { minerAtStage }=m10;
+const { WeaponSystem }=m11;
+const { WEAPONS }=m5;
+const { SceneRenderer }=m14;
+const { UI, $ }=m18;
+const { YandexServices }=m19;
+
+const net = new YandexServices(),
+  assets = new AssetLoader(),
+  audio = new AudioBus(),
+  canvas = $('scene');
+const render = new SceneRenderer(canvas, assets),
+  save = new SaveManager(net);
+const pointers = new Map();
+let
+  last = 0,
+  acc = 0,
+  transition = 0,
+  hud = 0,
+  autosave = 0,
+  blurred = false;
+const g = { net, assets, audio, save, busy: true, paused: true, pause, exit: () => switchMode(-1) };
+const ui = new UI(g),
+  sys = (g.sys = render.weaponSystem = new WeaponSystem(render, audio, killed));
+function pause() {
+  const paused = !!(g.busy || net.paused || blurred || document.hidden || ui.tab);
+  if (paused) {
+    pointers.clear();
+    sys.release();
+    audio.stop();
+    if (g.main) save.write(g.main);
+  }
+  g.paused = paused;
+  net.gameplay(!paused);
+  last = 0;
+  acc = 0;
+}
+function persist(cloud = true) {
+  if (g.main) save.write(g.main, cloud);
+}
+function killed() {
+  transition = BURST.length / FPS + 0.045;
+  audio.defeat();
+  if (!g.s.practice) {
+    persist();
+    net.submit(score(g.s));
+  }
+}
+function preload(i) {
+  return Promise.all([
+    assets.loadScene(monsterAt(i)),
+    assets.load(minerAtStage(i).sprite),
+    assets.load('april-pop'),
+  ]);
+}
+async function loadStage() {
+  const s = g.s,
+    i = stageOf(s.kills);
+  const [scene, miner] = await preload(i);
+  if (scene.failed.length || !miner) await preload(i);
+  const weapon = await assets.loadWeapon(s.equipped);
+  if (!weapon || (Array.isArray(weapon) && !weapon[0])) {
+    s.equipped = 'tap';
+    await assets.loadWeapon('tap');
+  }
+  g.stage = i;
+  sys.s = s;
+  sys.start();
+  render._stage = -1;
+
+  audio.scene(i);
+  audio.warm(s.equipped);
+  assets.releaseDistantScenes(i);
+  if (g.started) assets.prefetch(monsterAt((i + 1) % 25));
+  assets.load(minerAtStage((i + 1) % 25).sprite);
+  ui.draw();
+  render.resize();
+  render.render({ ...s, stage: i });
+  if (sys.held) sys.aim = render.center;
+  transition = 0;
+}
+async function advance() {
+  transition = -1;
+  const practice = g.s.practice;
+  if (practice) g.s = g.main;
+  await loadStage();
+  last = 0;
+  if (!practice && g.s.kills < 25) {
+    const newly = WEAPONS.find((w) => w.level === g.stage + 1);
+    if (newly) {
+      ui.toast('Открыто • ' + newly.name);
+      document
+        .querySelector('#dock [data-equip="' + newly.id + '"]')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      audio.warm(newly.id);
+      assets.loadWeapon(newly.id);
+    }
+  }
+  if (practice) ui.open('book');
+  else if (!g.stage) ui.open('win');
+}
+async function switchMode(i) {
+  if (g.busy || sys.locked || i >= Math.min(g.main.kills, 25)) return;
+  g.busy = true;
+  pause();
+  g.s = g.main;
+  if (i >= 0)
+    g.s = {
+      ...JSON.parse(JSON.stringify(g.main)),
+      kills: i,
+      hp: maxHP(i),
+      hero: 100,
+      practice: true,
+      masterPractice: mastered(g.main),
+    };
+  await loadStage();
+  g.busy = false;
+  ui.close();
+}
+let switchToken = 0;
+async function choose(id) {
+  if (g.busy || sys.locked) return;
+  const s = g.s;
+  if (!s.owned.includes(id) && ui.tab !== 'shop') {
+    ui.open('shop', id);
+    return;
+  }
+  const token = ++switchToken;
+  audio.warm(id);
+  const loaded = await assets.loadWeapon(id);
+  if (token !== switchToken || g.s !== s || g.busy || sys.locked) return;
+  if (!loaded || (Array.isArray(loaded) && !loaded[0])) {
+    ui.toast('Не удалось загрузить. Выбери ещё раз');
+    return;
+  }
+  if (!equip(s, id)) return;
+  sys.release();
+  pointers.clear();
+  sys.kick = 0;
+
+  ui.close();
+  ui.draw();
+  persist(false);
+}
+function power() {
+  if (g.s.practice) {
+    g.exit();
+    return;
+  }
+  if (sys.locked || !upgrade(g.s)) return;
+  audio.play('buy');
+  persist(false);
+  ui.draw();
+  if (ui.tab) ui.open(ui.tab);
+}
+function tick(t) {
+  requestAnimationFrame(tick);
+  if (g.paused || transition < 0) {
+    last = 0;
+    return;
+  }
+  const dt = last ? Math.min(0.25, (t - last) / 1000) : 0;
+  last = t;
+  acc += dt;
+  hud += dt;
+  autosave += dt;
+  if (autosave >= 0.6) {
+    today(g.main, day(net.now()));
+    persist(false);
+    autosave = 0;
+  }
+  const step = 1 / 120;
+  while (acc >= step) {
+    acc -= step;
+    if (sys.locked) {
+      sys.updateDebris(step);
+      transition -= step;
+      if (transition <= 0) {
+        advance();
+        acc = 0;
+        return;
+      }
+    } else sys.update(step);
+    render.update(step);
+  }
+  audio.warning(sys.alertTime);
+  render.render({ hp: sys.locked ? 0 : g.s.hp, stage: g.stage, equipped: g.s.equipped });
+  if (hud > 0.05) {
+    ui.draw();
+    hud = 0;
+  }
+}
+function point(e) {
+  return { x: e.clientX, y: e.clientY };
+}
+function wire() {
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener(
+    'pointerdown',
+    () => {
+      if (!net.paused && !document.hidden) audio.unlock();
+    },
+    { capture: true },
+  );
+  canvas.onpointerdown = (e) => {
+    if (e.button !== 0 || g.paused || sys.locked || pointers.has(e.pointerId)) return;
+    e.preventDefault();
+    const p = point(e);
+    pointers.set(e.pointerId, p);
+    canvas.setPointerCapture(e.pointerId);
+    sys.press(p);
+  };
+  canvas.onpointermove = (e) => {
+    if (g.paused) return;
+    if (pointers.has(e.pointerId)) { pointers.set(e.pointerId, point(e)); sys.aim = point(e); }
+    else if (!pointers.size && e.pointerType === 'mouse') sys.aim = point(e);
+  };
+  function endPointer(e, cancel) {
+    if (!pointers.delete(e.pointerId)) return;
+    if (!pointers.size) { if(cancel) sys.release(); else sys.lift(); }
+    else sys.aim = Array.from(pointers.values()).at(-1);
+  }
+  canvas.onpointerup = e => endPointer(e, false);
+  canvas.onpointercancel = canvas.onlostpointercapture = e => endPointer(e, true);
+  window.onkeydown = (e) => {
+    if (e.repeat || g.busy || net.paused) return;
+    audio.unlock();
+    if (e.key === 'Escape') {
+      ui.tab ? ui.close() : ui.open('menu');
+      return;
+    }
+    if (g.paused) return;
+    if (e.code === 'KeyR') sys.reload();
+    if (/^[1-9]$/.test(e.key)) choose(WEAPONS[Number(e.key) - 1].id);
+  };
+  document.onclick = async (e) => {
+    if (g.busy || net.paused) return;
+    const b = e.target.closest('button');
+    if (e.target === $('shade')) return ui.close();
+    if (!b || b.disabled || (ui.tab && !$('shade').contains(b))) return;
+    const { tab, equip: id, claim: index, action, practice, pay } = b.dataset;
+    if (tab) return ui.open(b.matches('.top .money') && net.catalog.length ? 'store' : tab);
+    if (id) return choose(id);
+    if (b.id === 'close' || action === 'resume') {
+      switchToken++;
+      return ui.close();
+    }
+    if (b.id === 'power' || action === 'up') return power();
+    if (b.id === 'ammo') {
+      if (!sys.locked) sys.reload();
+      return;
+    }
+    if (b.id === 'mute') {
+      audio.enabled = g.main.sound = !g.main.sound;
+      if (!audio.enabled) audio.stop();
+      else audio.unlock();
+      persist(false);
+      ui.draw();
+      return;
+    }
+    if (index !== undefined) {
+      const wasMaster = mastered(g.main);
+      const amount = claim(g.main, +index, day(net.now()));
+      if (amount) {
+        audio.play('buy');
+        persist();
+        ui.open('quests');
+        ui.toast(!wasMaster && mastered(g.main) ? 'Открыт салютный танк!' : '+' + amount + ' мон.');
+      }
+      return;
+    }
+    if (practice !== undefined) return switchMode(+practice);
+    if (action === 'ad') {
+      g.busy = true;
+      pause();
+      const value = prize(g.main);
+      net.reward(
+        () => {
+          g.main.coins += value;
+          persist();
+        },
+        (ok) => {
+          g.busy = false;
+          ui.open('store');
+          ui.toast(ok ? '+' + value + ' мон.' : 'Видео не завершено');
+        },
+      );
+    }
+    if (pay) {
+      g.busy = true;
+      pause();
+      const ok = await net.buy(pay, g.main, save);
+      g.busy = false;
+      ui.open('store');
+      ui.toast(ok ? 'Монеты получены' : 'Покупка не подтверждена');
+    }
+  };
+  window.onresize = () => {
+    render.resize();
+    if (!g.s || !Number.isInteger(g.stage)) return;
+    $('dock').querySelector('.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    render.render({ hp: sys.locked ? 0 : g.s.hp, stage: g.stage, equipped: g.s.equipped });
+    if (sys.held) sys.aim = render.center;
+  };
+  window.onblur = () => {
+    blurred = true;
+    pause();
+  };
+  window.onfocus = () => {
+    blurred = false;
+    pause();
+  };
+  document.onvisibilitychange = () => {
+    if (!document.hidden) blurred = false;
+    pause();
+    if (document.hidden) persist();
+  };
+  window.onpagehide = () => {
+    blurred = true;
+    pause();
+    persist();
+  };
+  window.onpageshow = () => {
+    blurred = false;
+    pause();
+  };
+}
+async function boot() {
+  preload(0);
+  assets.loadWeapon('tap');
+  $('splash').querySelector('span').textContent = 'Подключаем сервисы…';
+  await net.init(pause);
+  $('splash').querySelector('span').textContent = 'Загружаем сохранение…';
+  g.s = g.main = await save.load();
+  audio.enabled = g.main.sound;
+  $('splash').querySelector('span').textContent = 'Загружаем сцену…';
+
+  today(g.main, day(net.now()));
+  await Promise.all([loadStage(), Promise.race([document.fonts?.ready || Promise.resolve(), new Promise(r => setTimeout(r, 2000))])]);
+  render.resize();
+  persist(false);
+  wire();
+  $('splash').hidden = true;
+  net.ready();
+  g.started = true;
+  setTimeout(() => {
+    assets.prefetch(monsterAt((g.stage + 1) % 25));
+    audio.prepare();
+    audio.warm(g.s.equipped);
+  }, 80);
+  g.busy = false;
+  pause();
+  requestAnimationFrame(tick);
+  if (save.migrated) ui.toast('Прогресс перенесён');
+  else if (net.sdk && !net.cloud) ui.toast('Облако недоступно. Играем локально');
+  net.submit(score(g.main));
+  net.store(g.main, save).then(() => {
+    if (ui.tab && !g.busy) ui.open(ui.tab);
+  });
+  setInterval(() => persist(), 20000);
+}
+boot().catch((err) => {
+  console.error(err);
+  $('splash').querySelector('span').textContent = 'Ошибка запуска: ' + (err?.message || String(err));
+});
+
+return {};})();
+})();

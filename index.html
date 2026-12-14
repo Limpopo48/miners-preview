@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Майнеры против монстров</title><link rel="icon" href="assets/favicon.png"><link rel="stylesheet" href="styles.css">
+<link rel="preload" href="assets/fonts/rubik-one.woff2" as="font" type="font/woff2" crossorigin>
+</head><body>
+<svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="bag" viewBox="0 0 24 24"><path d="M2 6h20l-2-4H4zM2 8v3l3 2 4-2 3 2 3-2 4 2 3-2V8M4 13v9h16v-9h-3v6h-4v-5H7v5H6v-6"/></symbol>
+<symbol id="sound" viewBox="0 0 24 24"><path d="M1 8h5l7-6v20l-7-6H1zM15 7v3h2v4h-2v3h3v-2h1V9h-1V7zm3-5v3h2v3h1v8h-1v3h-2v3h3v-3h2V5h-2V2z"/></symbol>
+<defs><linearGradient id="reloadAmber" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0" stop-color="#ffe16b"/><stop offset=".25" stop-color="#ffbf34"/><stop offset=".7" stop-color="#ffa81c"/><stop offset="1" stop-color="#ed7318"/></linearGradient></defs>
+<symbol id="gift" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M1 8H5V7H3V3H5V1H10V3H12V5H12V3H14V1H19V3H21V7H19V8H23V12H1ZM6 4V6H8V8H11V6H9V4ZM18 4H15V6H13V8H16V6H18Z"/><path d="M3 13H10V20H14V13H21V23H3Z"/><path fill="#fffaf0" d="M10 8H14V12H10Z"/></symbol>
+<symbol id="cup" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 2h14v2h5v7h-3v2h-4l-3 3v3h4v3H6v-3h4v-3l-3-3H3v-2H0V4h5zm0 5H2v2h2v2h2zm14 0-1 4h2V9h2V7z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M4 3h6v18H4zM14 3h6v18h-6z"/></symbol>
+<symbol id="up" viewBox="0 0 24 24"><path d="M10 1h4v3h3v3h3v3h3v4h-7v9H8v-9H1v-4h3V7h3V4h3z"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M2 9V6H4V4H7V2H16V4H19V6H21V3H23V11H15V9H17V7H15V5H8V7H6V9Z M22 15V18H20V20H17V22H8V20H5V18H3V21H1V13H9V15H7V17H9V19H16V17H18V15Z"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 10h3V5h2V2h8v3h2v5h3v12H3zm6-4v4h6V6zm2 8v5h2v-5z"/></symbol>
+</defs></svg>
+<canvas id="scene"></canvas>
+<main id="hud">
+ <div class="top">
+  <button class="money" data-tab="shop"><img src="assets/ui/coin.webp" alt="Монеты"><span id="cash">0</span><strong>+</strong></button>
+  <button id="title" data-tab="book"><small id="level"></small><b id="versus"></b></button>
+ </div>
+ <div class="side"><button data-tab="quests" id="quests" aria-label="Задания"><svg><use href="#gift"/></svg></button><button data-tab="rating" aria-label="Рейтинг"><svg><use href="#cup"/></svg></button></div>
+ 
+ <div class="bottom">
+  <div class="health"><b id="hero"></b><div class="track"><div id="hp1"></div><span id="h1"></span></div></div>
+  <div class="actions">
+   <button id="ammo"><img id="held" alt=""><span><b id="load"></b><small id="stat"></small></span><svg><use href="#refresh"/></svg><i></i></button>
+   <button id="power" class="gold"><svg viewBox="0 0 42 46"><path fill="#43830c" stroke="#57350a" stroke-width="4" stroke-linejoin="round" d="M21 3L39 21V26H29V43H13V26H3V21Z"/><path fill="#8fe62f" d="M21 4L38 21H28V37H14V21H4Z"/><path fill="#cbff67" d="M21 4L38 21H34L21 9L8 21H4Z"/><path fill="#67ca1c" d="M14 25H28V37H14Z"/></svg><span><b id="buff"></b><small id="priceLine"><span id="bonus">+7%</span><i></i><img src="assets/ui/coin.webp" alt=""><span id="cost"></span></small></span></button>
+  </div>
+  <div class="health enemy"><b id="mob"></b><div class="track"><div id="hp2"></div><span id="h2"></span></div></div>
+ </div>
+</main>
+<nav id="dock"></nav>
+<section id="shade" hidden><article id="panel" role="dialog" aria-modal="true" aria-labelledby="heading">
+ <header><h1 id="heading"></h1><div class="money"><img src="assets/ui/coin.webp" alt="Монеты"><span id="wallet"></span></div><button id="mute" aria-label="Звук"><svg><use href="#sound"/></svg></button><button id="close" aria-label="Закрыть">×</button></header>
+ <div id="tabs"></div><div id="content"></div></article></section>
+<div id="toast" hidden></div>
+<div id="splash"><img src="assets/ui/diamond-sword.webp" alt=""><b>Майнеры против монстров</b><span>Загружаем шахту…</span></div>
+<script>
+(function(){
+ var show=function(message){var el=document.querySelector('#splash span');if(el&&!document.getElementById('splash').hidden)el.textContent=message;};
+ window.addEventListener('error',function(e){if(e.message)show('Ошибка запуска: '+e.message);else if(e.target&&e.target.id==='game-script')show('Не удалось загрузить game.js');},true);
+ window.addEventListener('unhandledrejection',function(e){show('Ошибка запуска: '+String(e.reason));});
+ setTimeout(function(){var el=document.querySelector('#splash span');if(el&&!document.getElementById('splash').hidden)show('Загрузка затянулась: '+el.textContent);},45000);
+})();
+</script>
+<script id="game-script" defer src="game.js"></script>
+</body></html>
