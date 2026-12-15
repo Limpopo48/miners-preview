@@ -160,8 +160,8 @@ const WEAPONS = specs.map(
 const weaponById = (id, power = 0) => {
   const w = WEAPONS.find((w) => w.id === id);
   if (!w || !power || !w.magazine) return w;
-  return {...w, magazine: w.magazine + Math.floor(w.magazine * 0.25 * Math.min(power, 12)),
-    reload: w.reload * Math.max(0.5, 0.96 ** power)};
+  return {...w, magazine: w.magazine + Math.floor(w.magazine * 0.08 * Math.min(power, 12)),
+    reload: w.reload * Math.max(0.5, 0.985 ** power)};
 };
 
 return {budget,WEAPONS,weaponById};})();
@@ -573,7 +573,7 @@ const stageOf = (k) => k % 25;
 const lap = (k) => Math.floor(k / 25);
 const maxHP = (k) =>
   lap(k) === 0
-    ? Math.round(bases[k] * 1.135 ** k)
+    ? Math.round(bases[k] * 1.135 ** k * (k < 3 ? 1 : k < 8 ? 1.2 : k < 15 ? 1.65 : 2.15))
     : Math.round(
         (1750 + bases[stageOf(k)] * 0.85) *
           1.135 ** Math.min(32, 25 + stageOf(k)) *
@@ -596,7 +596,8 @@ const prize = (s) => Math.max(8, Math.round(pot(s.kills) * 0.24));
 return {stageOf,lap,maxHP,pot,MAX_POWER,cap,price,damage,score,payout,prize};})();
 const m8=(()=>{
 const { WEAPONS, weaponById, budget }=m5;
-const { maxHP, pot, payout, price, cap, prize }=m9;
+const { maxHP, pot, payout, price, cap, prize, score }=m9;
+const week = (d) => Math.floor((d + 3) / 7);
 const day = (now = Date.now()) => Math.floor((now + 10800000) / 86400000);
 function fresh() {
   return {
@@ -619,27 +620,37 @@ function fresh() {
 }
 function today(s, date = day()) {
   s.milestones = (s.milestones || 0) | s.daily.claimed;
-  if (date > s.daily.date) s.daily = { ...fresh().daily, date };
+  if (!s.extra) s.extra = { streak: 1, last: date, streakClaim: false, week: week(date), weekBase: score(s), ranked: false, rankClaim: false, claimed: 0, interrupts: 0 };
+  const e = s.extra;
+  if (date > e.last) { e.streak = date === e.last + 1 ? e.streak + 1 : 1; e.last = date; if(e.streak === 1) e.streakClaim = false; }
+  if (week(date) > e.week) { e.week = week(date); e.weekBase = score(s); }
+  if (date > s.daily.date) { s.daily = { ...fresh().daily, date }; e.claimed = 0; e.interrupts = 0; }
   const d = s.daily;
   return [
     ['Подарок дня', 1, 1],
     ['Победи трёх мобов', d.kills, 3],
-    ['Сорви 20 атак', d.weak, 20],
+    ['Сорви 20 атак', e.interrupts, 20],
     ['Используй три оружия', d.used.length, 3],
+    ['Победи 5 мобов', d.kills, 5], ['Победи 15 мобов', d.kills, 15], ['Победи 20 мобов', d.kills, 20],
+    ['Сорви 30 атак', e.interrupts, 30], ['Сорви 50 атак', e.interrupts, 50],
+    ['Используй 5 оружий', d.used.length, 5], ['Используй 10 оружий', d.used.length, 10],
+    ['Заходи 7 дней подряд', e.streak, 7], ['Попади в топ-10 рейтинга', Number(e.ranked), 1],
   ].map(([name, value, goal], i) => ({
     name,
     value: Math.min(value, goal),
     goal,
     ready: value >= goal,
-    got: !!(d.claimed & (1 << i)),
-    amount: prize(s) * (i ? 2 : 1),
+    got: i === 11 ? e.streakClaim : i === 12 ? e.rankClaim : !!((i < 4 ? d.claimed : e.claimed) & (1 << i)),
+    amount: i < 4 ? prize(s) * (i ? 2 : 1) : Math.min(prize(s), 1500) * (i === 11 ? 4 : 1),
   }));
 }
 function claim(s, i, date) {
   const q = today(s, date)[i];
   if (!q || !q.ready || q.got) return 0;
-  s.daily.claimed |= 1 << i;
-  s.milestones |= 1 << i;
+  if (i < 4) { s.daily.claimed |= 1 << i; s.milestones |= 1 << i; }
+  else if (i === 11) s.extra.streakClaim = true;
+  else if (i === 12) s.extra.rankClaim = true;
+  else s.extra.claimed |= 1 << i;
   s.coins += q.amount;
   return q.amount;
 }
@@ -669,7 +680,7 @@ function hit(s, amount, id, weak) {
   const gain = (dead ? pot(s.kills) : payout(s.kills, s.hp)) - before;
   s.coins += gain;
   s.remainder = dead ? 0 : Math.max(-0.5, effective - dealt);
-  if (weak) s.daily.weak++;
+
   if (!s.daily.used.includes(id)) s.daily.used.push(id);
   if (dead) {
     s.daily.kills++;
@@ -735,6 +746,7 @@ function valid(s) {
     delete s.xp;
   }
   if (!Number.isFinite(s.remainder) || Math.abs(s.remainder) > 0.500001 || !int(s.coins)) return null;
+  if (s.extra && (!['streak','last','week','weekBase','claimed','interrupts'].every(k=>int(s.extra[k])) || !['streakClaim','ranked','rankClaim'].every(k=>typeof s.extra[k]==='boolean'))) delete s.extra;
   if (!int(s.milestones, 15) || !int(d.claimed, 15)) return null;
   s.v = 5;
   s.milestones |= d.claimed;
@@ -1026,7 +1038,7 @@ const minerAtStage = (i) => MINERS[i === 12 ? 1 : i === 1 ? 12 : i % MINERS.leng
 return {NAMES,FRAMES,MINERS,minerAtStage};})();
 const m12=(()=>{
 // Silhouette-safe ring centers, including both idle frames.
-const targets={"zonbe":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.57,0.72],[0.58,0.36]],"slender":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.47,0.7],[0.58,0.36]],"skelet":[[0.49,0.29],[0.63,0.61],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"krip":[[0.49,0.28],[0.63,0.62],[0.36,0.45],[0.48,0.67],[0.46,0.38]],"svin":[[0.49,0.29],[0.59,0.61],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"spidor":[[0.51,0.49],[0.63,0.63],[0.41,0.52],[0.5,0.72],[0.72,0.44]],"gast":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"strazh":[[0.49,0.3],[0.6,0.63],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"razboinik":[[0.49,0.29],[0.63,0.63],[0.4,0.45],[0.54,0.73],[0.58,0.36]],"piglins":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.53,0.69],[0.58,0.36]],"isush":[[0.49,0.3],[0.48,0.63],[0.36,0.44],[0.5,0.53],[0.58,0.36]],"warden":[[0.49,0.43],[0.63,0.63],[0.39,0.43],[0.5,0.72],[0.59,0.46]],"drag":[[0.53,0.31],[0.53,0.62],[0.36,0.45],[0.5,0.72],[0.48,0.4]],"m15":[[0.49,0.29],[0.63,0.63],[0.36,0.46],[0.54,0.72],[0.58,0.36]],"m17":[[0.49,0.29],[0.63,0.63],[0.39,0.46],[0.5,0.72],[0.58,0.36]],"m25":[[0.49,0.29],[0.6,0.6],[0.37,0.46],[0.51,0.72],[0.58,0.36]],"huggy":[[0.4905,0.2903],[0.6698,0.6153],[0.3349,0.4611],[0.454,0.7306],[0.5794,0.3597]],"blue":[[0.4894,0.2903],[0.6299,0.6306],[0.3595,0.45],[0.4834,0.7069],[0.5801,0.3597]],"toy-chica":[[0.4895,0.2903],[0.6302,0.6306],[0.3593,0.45],[0.4596,0.6806],[0.5793,0.3597]],"herobrine":[[0.4903,0.2903],[0.6306,0.6307],[0.3403,0.4119],[0.4778,0.7067],[0.5806,0.3602]],"catnap":[[0.4903,0.2902],[0.6583,0.6042],[0.3597,0.4494],[0.4306,0.7619],[0.5806,0.3601]],"seek":[[0.4903,0.2903],[0.6333,0.6292],[0.3472,0.4483],[0.4375,0.7158],[0.5806,0.3602]],"verity":[[0.4903,0.2899],[0.6306,0.6302],[0.3597,0.4497],[0.5,0.7205],[0.5806,0.3594]],"sahur":[[0.5061,0.2833],[0.6231,0.5972],[0.3906,0.5139],[0.4802,0.7],[0.5805,0.3597]],"prototype":[[0.5014,0.2857],[0.6306,0.6459],[0.3597,0.4498],[0.5194,0.6976],[0.5194,0.3678]]};
+const targets={"zonbe":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.57,0.72],[0.58,0.36]],"slender":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.47,0.7],[0.58,0.36]],"skelet":[[0.49,0.29],[0.63,0.61],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"krip":[[0.51,0.28],[0.37,0.62],[0.64,0.45],[0.52,0.67],[0.54,0.38]],"svin":[[0.49,0.29],[0.59,0.61],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"spidor":[[0.51,0.49],[0.63,0.63],[0.41,0.52],[0.5,0.72],[0.72,0.44]],"gast":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"strazh":[[0.49,0.3],[0.6,0.63],[0.36,0.45],[0.5,0.72],[0.58,0.36]],"razboinik":[[0.49,0.29],[0.63,0.63],[0.4,0.45],[0.54,0.73],[0.58,0.36]],"piglins":[[0.49,0.29],[0.63,0.63],[0.36,0.45],[0.53,0.69],[0.58,0.36]],"isush":[[0.49,0.3],[0.48,0.63],[0.36,0.44],[0.5,0.53],[0.58,0.36]],"warden":[[0.49,0.43],[0.63,0.63],[0.39,0.43],[0.5,0.72],[0.59,0.46]],"drag":[[0.53,0.31],[0.53,0.62],[0.36,0.45],[0.5,0.72],[0.48,0.4]],"m15":[[0.49,0.29],[0.63,0.63],[0.36,0.46],[0.54,0.72],[0.58,0.36]],"m17":[[0.49,0.29],[0.63,0.63],[0.39,0.46],[0.5,0.72],[0.58,0.36]],"m25":[[0.49,0.29],[0.6,0.6],[0.37,0.46],[0.51,0.72],[0.58,0.36]],"huggy":[[0.4905,0.2903],[0.6698,0.6153],[0.3349,0.4611],[0.454,0.7306],[0.5794,0.3597]],"blue":[[0.4894,0.2903],[0.6299,0.6306],[0.3595,0.45],[0.4834,0.7069],[0.5801,0.3597]],"toy-chica":[[0.4895,0.2903],[0.6302,0.6306],[0.3593,0.45],[0.4596,0.6806],[0.5793,0.3597]],"herobrine":[[0.4903,0.2903],[0.6306,0.6307],[0.3403,0.4119],[0.4778,0.7067],[0.5806,0.3602]],"catnap":[[0.4903,0.2902],[0.6583,0.6042],[0.3597,0.4494],[0.4306,0.7619],[0.5806,0.3601]],"seek":[[0.4903,0.2903],[0.6333,0.6292],[0.3472,0.4483],[0.4375,0.7158],[0.5806,0.3602]],"verity":[[0.5097,0.2899],[0.3694,0.6302],[0.6403,0.4497],[0.5,0.7205],[0.4194,0.3594]],"sahur":[[0.5061,0.2833],[0.6231,0.5972],[0.3906,0.5139],[0.4802,0.7],[0.5805,0.3597]],"prototype":[[0.5014,0.2857],[0.6306,0.6459],[0.3597,0.4498],[0.5194,0.6976],[0.5194,0.3678]]};
 
 return {targets};})();
 const m13=(()=>{
@@ -1386,6 +1398,7 @@ class WeaponSystem {
       locked: false,
       buffer: 0,
       global: 0,
+      attackMarks: null,
     });
     this.slots = {};
     if (this.held) this.aim = this.r.center;
@@ -1400,7 +1413,14 @@ class WeaponSystem {
     this.spin = 0;
     this.audio.stopLoops();
   }
+  aimAllowed(p) {
+    if (this.s.equipped === 'tap') return true;
+    const o = this.r.muzzlePoint(this.s.equipped, this.r.center);
+    if (this.r.view?.portrait) return p.y < o.y || p.x > o.x;
+    return p.x > o.x + 12 && Math.abs(p.y-o.y) <= (p.x-o.x)*2.75;
+  }
   press(p) {
+    if (!this.aimAllowed(p)) return;
     this.aim = p;
     this.held = true;
     // Every discrete sword press counts, even between simulation ticks.
@@ -1428,18 +1448,23 @@ class WeaponSystem {
     return (boss ? 10 : 12) + Math.random() * 2;
   }
   get incoming() {
-    return this.attack <= FLIGHT_SECONDS;
+    return !!this.attackMarks && this.attack <= this.flightLength;
   }
+  get flightLength() { return this.attackMarks?.duration || FLIGHT_SECONDS; }
   get alertTime() {
-    return this.active && this.incoming && !this.locked ? FLIGHT_SECONDS - this.attack : null;
+    return this.active && this.incoming && !this.locked && this.attack <= FLIGHT_SECONDS ? FLIGHT_SECONDS - this.attack : null;
   }
   get flightProgress() {
-    return clamp(1 - this.attack / FLIGHT_SECONDS, 0, 1);
+    return clamp(1 - this.attack / this.flightLength, 0, 1);
   }
-  get ring() {
+  get rings() {
+    if (!this.incoming || !this.active || !this.attackMarks) return [];
+    return this.attackMarks.points.filter(q=>q.left>0).map(q=>({...this.ringAt(q.index), mark:q}));
+  }
+  ringAt(offset=0) {
     const b = this.r.monsterRect;
     const index = stageOf(this.s.kills);
-    const [u, v] = targets[monsterAt(index).texture][(this.step + index) % 5];
+    const [u, v] = targets[monsterAt(index).texture][(this.step + index + offset) % 5];
     return {
       x: b.x + u * b.width,
       y: b.y + v * b.height,
@@ -1519,16 +1544,19 @@ class WeaponSystem {
 
     const boss = monsterAt(stageOf(s.kills)).boss;
     if (this.active && !this.stun && !s.practice) {
-      const prev = this.attack;
       this.attack -= dt;
-      if (prev > FLIGHT_SECONDS && this.incoming) {
-        this.throwSeed = Math.random();
-        this.step++;
+      if (!this.attackMarks && this.attack <= (stageOf(s.kills)>=7 ? 3.4 : FLIGHT_SECONDS)) {
+        const k=stageOf(s.kills), mode=k<7?0:k<15?1+(this.step%2):1+(this.step%3);
+        const count=mode===1?2:mode===3?3:1;
+        this.attackMarks={duration:mode?3.4:FLIGHT_SECONDS,points:Array.from({length:count},(_,i)=>({index:i*2,left:mode===2?3:1}))};
+        this.attack=this.attackMarks.duration;
+        this.throwSeed=Math.random(); this.step++;
       }
       if (this.attack <= 0) {
         const hurt = Math.ceil((boss ? 32 : 21) / (s.equipped === 'tank' ? 2 : 1));
         s.hero -= hurt;
         this.r.minerHit(hurt);
+        this.attackMarks = null;
         this.attack = this.nextDelay() + this.delay;
         this.delay = 0;
         if (s.hero <= 0) {
@@ -1568,7 +1596,20 @@ class WeaponSystem {
       b.vy = b.y - b.prevY;
       if (b.kind === 'rocket' && Math.floor(b.age * 34) !== Math.floor((b.age - dt) * 34))
         this.r.physics.trail(b.x, b.y);
-      if (t >= 1) this.land(b);
+      if (!b.back && ['rifle','pistol','minigun','shotgun','awp','railgun'].includes(b.id)) {
+        const n = Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)/3));
+        for (let j=1;j<=n;j++) {
+          const x=b.prevX+b.vx*j/n, y=b.prevY+b.vy*j/n;
+          if (this.r.opaqueAt(x,y)) {
+            // A marked point behind the front silhouette remains targetable when aimed directly.
+            const target = this.rings.find(q=>Math.hypot(b.tx-q.x,b.ty-q.y)<=q.r+3);
+            if (target) { if(t<1) break; b.x=b.tx; b.y=b.ty; b.age=b.duration; b.collided=true; this.land(b); break; }
+            b.x=x; b.y=y; b.age=b.duration; b.collided=true; this.land(b); break;
+          }
+        }
+        if (b.age>=b.duration && t<1) continue;
+        if (t>=1 && !b.collided) { b.age=b.duration; if(this.r.opaqueAt(b.x,b.y)||this.rings.some(q=>Math.hypot(b.x-q.x,b.y-q.y)<=q.r+3)) this.land(b); }
+      } else if (t >= 1) this.land(b);
     }
     this.bullets = this.bullets.filter((b) => b.age < b.duration);
     for (const e of this.echoes)
@@ -1589,8 +1630,10 @@ class WeaponSystem {
       a = this.slot(),
       r = this.r,
       p = this.aim || r.center;
+    if (!this.aimAllowed(p)) return;
     a.cd = w.interval + Math.min(0, a.cd) + (id === 'minigun' ? 0.092 * (1 - this.spin) : 0);
     a.count++;
+    if (!this.s.practice && !this.s.daily.used.includes(id)) this.s.daily.used.push(id);
     this.global = 0.033;
     this.kick = 1;
     let power = damage(this.s, id);
@@ -1648,14 +1691,13 @@ class WeaponSystem {
     const radius = w.kind ? clamp(box.height * 0.44, 54, 164) : 0;
     const dist = closestRectDistance(x, y, box);
     if (radius) this.audio.play(id + 'Boom', 0.41);
-    if (dist > (radius || Math.max(9, Math.min(20, box.width * 0.1)))) {
+    if (!b.collided && dist > (radius || Math.max(9, Math.min(20, box.width * 0.1)))) {
       if (radius) r.explosion(x, y, radius);
       return;
     }
     if (!this.active) this.idleAt = this.time + 10;
     this.active = true;
-    const ring = this.ring,
-      weak = this.incoming && Math.hypot(x - ring.x, y - ring.y) <= ring.r + 3;
+    const ring = this.rings.find(q=>Math.hypot(x-q.x,y-q.y)<=q.r+3), weak=!!ring;
     if (['rifle', 'pistol', 'minigun', 'shotgun', 'awp'].includes(id)) {
       const edge = Math.max(
         Math.abs((x - box.x) / box.width - 0.5),
@@ -1665,7 +1707,10 @@ class WeaponSystem {
     }
     const factor = weak ? (id === 'awp' ? 3 : id === 'railgun' ? 2 : 1.75) : 1;
     let power = b.power * factor * (radius ? 1 - (0.6 * dist) / radius : 1);
-    if (weak && this.incoming) {
+    if (weak) ring.mark.left--;
+    if (weak && this.attackMarks.points.every(q=>q.left<=0)) {
+      if (!this.s.practice && this.s.extra) this.s.extra.interrupts++;
+      this.attackMarks=null;
       this.attack = this.nextDelay() + this.delay;
       this.delay = 0;
 
@@ -2056,6 +2101,25 @@ class SceneRenderer {
       y: this.monsterRect.y + this.monsterRect.height * 0.5,
     };
   }
+  opaqueAt(x, y) {
+    const b = this.monsterRect, im = this.collisionImage;
+    if(this.collisionPose) {
+      const {safeX,safeY,tilt,prep}=this.collisionPose, dx=x-safeX,dy=y-safeY;
+      x=b.x+b.width/2+(dx*Math.cos(tilt)+dy*Math.sin(tilt)-b.width*prep*.035)/(1-.024*prep);
+      y=b.y+b.height/2+(-dx*Math.sin(tilt)+dy*Math.cos(tilt)-b.height*prep*.027)/(1-.06*prep);
+    }
+    if (x < b.x || y < b.y || x >= b.x+b.width || y >= b.y+b.height) return false;
+    if (!im) return true;
+    this.collisionMasks ??= new WeakMap();
+    let mask = this.collisionMasks.get(im);
+    if (!mask) {
+      const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d', {willReadFrequently:true});
+      ctx.drawImage(im,0,0,128,128); mask = ctx.getImageData(0,0,128,128).data;
+      this.collisionMasks.set(im,mask);
+    }
+    return mask[(Math.floor((y-b.y)/b.height*128)*128+Math.floor((x-b.x)/b.width*128))*4+3] > 80;
+  }
   isMonsterHit(clientX, clientY) {
     const r = this.monsterRect,
       rect = this.canvas.getBoundingClientRect();
@@ -2222,6 +2286,8 @@ class SceneRenderer {
     this.minerRect = hero;
     const { portrait, scale } = this.view;
     this.monsterRect = { x, y, width, height };
+    this.collisionImage = image;
+    this.collisionPose = null;
     this.floor = ground + 10;
     for (const shell of this.weaponSystem?.casing || []) {
       const im = this.assets.get(`${shell.id}-casing`);
@@ -2273,6 +2339,7 @@ class SceneRenderer {
       c.translate(safeX, safeY);
       c.rotate(tilt);
       const prep = windup(this.weaponSystem);
+      this.collisionPose = {safeX,safeY,tilt,prep};
       c.translate(width * prep * 0.035, height * prep * 0.027);
       c.scale(1 - 0.024 * prep, 1 - 0.06 * prep);
       if (image) {
@@ -2315,8 +2382,8 @@ class SceneRenderer {
     }
     const sys = this.weaponSystem;
     if (sys && sys.active && sys.incoming && state.hp > 0) {
-      const { x: rx, y: ry, r } = sys.ring,
-        danger = sys.incoming;
+      for (const {x:rx,y:ry,r,mark} of sys.rings) {
+      const danger = sys.incoming;
       c.save();
       c.translate(rx, ry);
       const unit = Math.max(0.65, Math.min(1.6, r / 27));
@@ -2363,7 +2430,9 @@ class SceneRenderer {
         c.fillStyle = '#984011';
         c.fillRect(-3 * unit, -3 * unit, 6 * unit, 6 * unit);
       }
+      if(mark.left>1) { c.font=`${Math.round(16*unit)}px Rubik,Arial`; c.textAlign='center'; c.fillStyle='#fff6d8'; c.fillText(String(mark.left),0,r+23*unit); }
       c.restore();
+      }
     }
     c.save();
     for (const p of this.specialFx) {
@@ -2625,7 +2694,7 @@ class SceneRenderer {
       }
     }
     c.globalAlpha = 1;
-    if (id !== 'tap' && sys.aim && sys.held) {
+    if (id !== 'tap' && sys.aim && sys.held && sys.aimAllowed(aim)) {
       c.strokeStyle = '#FF8800';
       c.lineWidth = 1.75;
       c.globalAlpha = 0.88;
@@ -2824,7 +2893,7 @@ class UI {
     put('h2', hpText);
     $('h2').classList.toggle('long', hpText.length > 15);
     $('ammo').disabled = !w.magazine || a.ammo === w.magazine || !!a.loading;
-    put('load', a.loading ? a.loading.toFixed(1) + ' с' : w.magazine ? a.ammo + ' / ' + w.magazine : 'Взмах');
+    put('load', a.loading ? a.loading.toFixed(1) + ' с' : w.magazine ? a.ammo + ' / ' + w.magazine : 'Меч');
     const n = damage(s, w.id),
       display = n < 10 ? String(Math.round(n * 10) / 10).replace('.', ',') : fmt(Math.round(n));
     put('stat', (w.pellets > 1 ? w.pellets + ' × ' : '') + display + ' урона');
@@ -2918,7 +2987,7 @@ class UI {
       const icons = [
         '<svg><use href="#gift"/></svg>',
         '<img src="' + asset(MANIFEST['mob-0'].url) + '" alt="">',
-        '<i class="bull"></i>',
+        '<svg viewBox="-48 -48 96 96" aria-hidden="true"><g transform="rotate(0)"><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#321609" stroke-width="10"/><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#fff6d8" stroke-width="8"/><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#984011" stroke-width="5.5"/><path d="M-6 -43H6V-39L0 -33L-6 -39Z" fill="#984011" stroke="#fff6d8" stroke-width="2"/></g><g transform="rotate(90)"><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#321609" stroke-width="10"/><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#fff6d8" stroke-width="8"/><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#984011" stroke-width="5.5"/><path d="M-6 -43H6V-39L0 -33L-6 -39Z" fill="#984011" stroke="#fff6d8" stroke-width="2"/></g><g transform="rotate(180)"><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#321609" stroke-width="10"/><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#fff6d8" stroke-width="8"/><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#984011" stroke-width="5.5"/><path d="M-6 -43H6V-39L0 -33L-6 -39Z" fill="#984011" stroke="#fff6d8" stroke-width="2"/></g><g transform="rotate(270)"><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#321609" stroke-width="10"/><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#fff6d8" stroke-width="8"/><path d="M27.6 4.7 A28 28 0 0 1 4.7 27.6" fill="none" stroke="#984011" stroke-width="5.5"/><path d="M-6 -43H6V-39L0 -33L-6 -39Z" fill="#984011" stroke="#fff6d8" stroke-width="2"/></g><rect x="-4" y="-4" width="8" height="8" fill="#fff6d8"/><rect x="-3" y="-3" width="6" height="6" fill="#984011"/></svg>',
         pic('tap'),
       ];
       html =
@@ -2926,20 +2995,21 @@ class UI {
         goals
           .map(
             (q, i) =>
-              `<article class="tile ${q.ready && !q.got ? 'ready' : ''}"><b>${q.name}</b><div class="art">${icons[i]}</div>
+              `<article class="tile ${q.ready && !q.got ? 'ready' : ''}"><b>${q.name}</b><div class="art">${icons[[0,1,2,3,1,1,1,2,2,3,3,0,0][i]]}</div>
         <small>${q.value} / ${q.goal} ${s.milestones & (1 << i) ? ' · ✓' : ''}</small>
         <button class="${q.got ? 'chosen' : q.ready ? 'gold' : 'closed'}" data-claim="${i}" ${q.got || !q.ready ? 'disabled' : ''}>${q.got ? 'Получено' : cash(q.amount)}</button></article>`,
           )
           .join('') +
-        '</div><p class="footnote">Галочка отмечает бонус, который уже засчитан в общий прогресс.</p>';
+        '</div><p class="footnote">Первые четыре бонуса учитываются в общем прогрессе. Серия входов: 7 дней подряд. Награда за рейтинг — один раз.</p>';
     } else if (tab === 'rating') {
       html = `<div class="row"><b>Твои очки</b><b>${fmt(score(s))}</b></div>
         <p>Победа приносит 100 очков, босс даёт ещё 250. За полный круг — 4 000 очков.</p>
-        <h2>Общий рейтинг</h2><div id="leaders">Загружаем рейтинг…</div>`;
+        <div class="rating-switch"><button data-rating="all" class="${!this.weekly ? 'gold' : ''}">За всё время</button><button data-rating="week" class="${this.weekly ? 'gold' : ''}">За неделю</button></div><div class="row"><b>${this.weekly ? 'Очки за неделю' : 'Общий рейтинг'}</b><b>${fmt(this.weekly ? Math.max(0,score(s)-s.extra.weekBase) : score(s))}</b></div><div id="leaders">Загружаем рейтинг…</div>`;
       const request = (this.ratingRead = (this.ratingRead || 0) + 1);
-      net.top().then((data) => {
+      net.top(this.weekly).then((data) => {
         const list = $('leaders');
         if (!list || request !== this.ratingRead) return;
+        if (net.auth && data?.userRank > 0 && data.userRank <= 10 && !s.extra.ranked) { s.extra.ranked = true; g.save.write(s); this.draw(); }
         list.textContent = data?.entries?.length
           ? ''
           : data
@@ -3032,6 +3102,7 @@ const products = { mvm3_coins_250: 250, mvm3_coins_5000: 5000 };
 return {board,cloudKey,products};})();
 const m19=(()=>{
 const { board, cloudKey, products }=m20;
+const {score}=m9;
 const limit = (promise, ms = 4500) =>
   Promise.race([promise, new Promise((_, fail) => setTimeout(() => fail(new Error('timeout')), ms))]);
 class YandexServices {
@@ -3093,6 +3164,13 @@ class YandexServices {
   push(data) {
     return this.player.setData({ [cloudKey]: data }, true);
   }
+  async submitWeekly(s) {
+    if (!this.cloud || !this.auth || !this.sdk?.leaderboards || !s.extra) return;
+    const value = Math.max(0, score(s) - s.extra.weekBase), key = s.extra.week + ':' + value;
+    if (this.weekPosted === key || this.weekSending) return;
+    this.weekSending = true;
+    try { if (await this.sdk.isAvailableMethod('leaderboards.setScore')) { await limit(this.sdk.leaderboards.setScore('mvm_weekly', value)); this.weekPosted = key; } } catch {} finally { this.weekSending = false; }
+  }
   submit(points) {
     if (!this.cloud || !this.auth || !this.sdk?.leaderboards || points <= this.posted) return;
     this.pending = Math.max(this.pending, points);
@@ -3115,18 +3193,20 @@ class YandexServices {
     );
     this.sent = Math.max(Date.now(), (this.sent || 0) + 1100);
   }
-  async top() {
+  async top(weekly = false) {
     if (!this.sdk?.leaderboards) return null;
-    if (Date.now() - this.lastRead < 16000) return this.cache;
-    this.lastRead = Date.now();
+    const key = weekly ? "weekly" : "all";
+    this.readCache ??= {};
+    if (Date.now() - (this.readCache[key]?.time || 0) < 16000) return this.readCache[key].data;
     try {
-      return (this.cache = await limit(
-        this.sdk.leaderboards.getEntries(board, {
+      const data = await limit(
+        this.sdk.leaderboards.getEntries(weekly ? "mvm_weekly" : board, {
           includeUser: !!this.auth,
           quantityAround: 2,
           quantityTop: 10,
         }),
-      ));
+      );
+      this.readCache[key] = {time:Date.now(),data}; return data;
     } catch {
       return null;
     }
@@ -3254,6 +3334,7 @@ function killed() {
   if (!g.s.practice) {
     persist();
     net.submit(score(g.s));
+    net.submitWeekly(g.s);
   }
 }
 function preload(i) {
@@ -3422,6 +3503,7 @@ function wire() {
     if (e.button !== 0 || g.paused || sys.locked || pointers.has(e.pointerId)) return;
     e.preventDefault();
     const p = point(e);
+    if (!sys.aimAllowed(p)) return;
     pointers.set(e.pointerId, p);
     canvas.setPointerCapture(e.pointerId);
     sys.press(p);
@@ -3455,6 +3537,7 @@ function wire() {
     if (e.target === $('shade')) return ui.close();
     if (!b || b.disabled || (ui.tab && !$('shade').contains(b))) return;
     const { tab, equip: id, claim: index, action, practice, pay } = b.dataset;
+    if (b.dataset.rating) { ui.weekly = b.dataset.rating === "week"; return ui.open("rating"); }
     if (tab) return ui.open(b.matches('.top .money') && net.catalog.length ? 'store' : tab);
     if (id) return choose(id);
     if (b.id === 'close' || action === 'resume') {
@@ -3570,6 +3653,7 @@ async function boot() {
   if (save.migrated) ui.toast('Прогресс перенесён');
   else if (net.sdk && !net.cloud) ui.toast('Облако недоступно. Играем локально');
   net.submit(score(g.main));
+  net.submitWeekly(g.main);
   net.store(g.main, save).then(() => {
     if (ui.tab && !g.busy) ui.open(ui.tab);
   });

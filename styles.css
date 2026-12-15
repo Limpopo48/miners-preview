@@ -2019,3 +2019,9 @@ html {
   box-shadow: 0 .25rem 0 #484848;
   cursor: default;
 }
+/* Fixed-size tabbed menu; only the content scrolls. */
+#panel:is([data-page="shop"],[data-page="quests"],[data-page="book"],[data-page="store"],[data-page="rating"]) { height: 88vh; height: 88dvh; box-sizing: border-box; }
+#panel > header, #panel > #tabs { flex: 0 0 auto; }
+#panel #content { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; touch-action: pan-y; scrollbar-gutter: stable; }
+.rating-switch { display:flex; gap: .6em; margin: .7em 0; }
+.rating-switch button { flex:1; padding:.6em; }
