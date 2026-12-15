@@ -43,13 +43,14 @@ const records = [
   ['Синий', 'blue', 'Парк развлечений', '16-crown'],
   ['Бабуля', 'm17', 'Крепость', '17-anvil'],
   ['Той Чика', 'toy-chica', 'Пиццерия', '18-cupcake'],
-  ['Хиробрин', 'herobrine', 'Заброшенная башня', '19-netherite-sword'],
+  ['Чу-Чу Чарльз', 'charles', 'Заброшенная башня', '24-gear'],
   ['Кэтнэп', 'catnap', 'Тёмная фабрика', '20-purple-wool'],
   ['Сик', 'seek', 'Тёмный коридор', '21-eye'],
   ['Верити', 'verity', 'Искажённый мир', '22-smiley'],
   ['Тунг Тунг Сахур', 'sahur', 'Рудник', '23-bat'],
   ['Прототип 1006', 'prototype', 'Логово Прототипа', '24-gear'],
   ['Спрингтрап', 'm25', 'Финал', '25-poison'],
+  ['Херобрин', 'herobrine', 'Заброшенная башня', '19-netherite-sword'],
 ];
 const MONSTERS = records.map(([name, texture, zone, attack], stage) => ({
   stage,
@@ -58,16 +59,16 @@ const MONSTERS = records.map(([name, texture, zone, attack], stage) => ({
   texture,
   // A rematch shares its monster's voice. Stage numbers never select April clips.
   voice:
-    {"huggy": "mob_14.mp3", "blue": "mob_16.mp3", "toy-chica": "mob_15.mp3", "herobrine": "slender.webm", "catnap": "warden.webm", "seek": "strazh.webm", "verity": "isush.webm", "sahur": "mob_23.mp3", "prototype": "drag.webm"}[texture] || (texture === 'piglins'
+    {"huggy": "mob_14.mp3", "blue": "mob_16.mp3", "toy-chica": "mob_15.mp3", "charles": "slender.webm", "herobrine": "slender.webm", "catnap": "warden.webm", "seek": "strazh.webm", "verity": "isush.webm", "sahur": "mob_23.mp3", "prototype": "drag.webm"}[texture] || (texture === 'piglins'
       ? 'golem.mp3'
       : /^m[0-9]+$/.test(texture)
         ? 'mob_' + texture.slice(1) + '.mp3'
         : texture + '.webm'),
   zone,
-  background: 'zone-' + stage,
+  background: 'zone-' + (stage === 25 ? 18 : stage),
   sprite: 'mob-' + stage,
   animated: stage === 0,
-  boss: [4, 9, 12, 14, 19, 24].includes(stage),
+  boss: [4, 9, 12, 14, 19, 24, 25].includes(stage),
 }));
 const monsterAt = (i) => MONSTERS[i];
 
@@ -162,12 +163,14 @@ const WEAPONS = specs.sort((a,b)=>a[2]-b[2]).map(
       ] || '#ffda7c',
   }),
 );
-const NUKE = {id:'nuke', name:'Ядерная бомба', level:26, damage:1, interval:1, magazine:0, reload:0, flight:0, pellets:1, visual:'nuke'};
+const NUKE = {id:'nuke', name:'Ядерка', level:26, damage:1, interval:1, magazine:0, reload:0, flight:0, pellets:1, visual:'nuke'};
+const MAGNET = {id:'magnet',name:'Магнитная пушка',level:0,damage:280,interval:3,magazine:1,reload:3,flight:0,pellets:1,visual:'magnet'};
 const weaponById = (id, power = 0) => {
-  const w = id === 'nuke' ? NUKE : WEAPONS.find((w) => w.id === id);
+  const w = id === 'nuke' ? NUKE : id === 'magnet' ? MAGNET : WEAPONS.find((w) => w.id === id);
   if (!w || !power || !w.magazine) return w;
   return {...w, magazine: w.magazine + Math.floor(w.magazine * 0.08 * Math.min(power, 12)),
-    reload: w.reload * Math.max(0.5, 0.985 ** power)};
+    reload: w.reload * Math.max(0.5, 0.985 ** power),
+    interval: w.interval / (1 + Math.min(.5, .007 * power))};
 };
 
 return {budget,WEAPONS,weaponById,NUKE};})();
@@ -184,7 +187,7 @@ const MANIFEST = Object.freeze(
       { url: `assets/special/minigun-frame-${i + 1}.webp` },
     ]),
     ...[
-      'nuke',
+      'nuke', 'magnet',
       'flamethrower',
       'minigun',
       'minigun-projectile',
@@ -225,7 +228,7 @@ const MANIFEST = Object.freeze(
     ['april-pop', { url: 'assets/fx/april-pop.webp' }],
     ...MONSTERS.flatMap((m) => [
       [m.attack, { url: 'assets/attacks/' + m.attack + '.webp' }],
-      [m.background, { url: `assets/zones/level-${String(m.stage + 1).padStart(2, '0')}.webp` }],
+      [m.background, { url: `assets/zones/level-${String(m.stage === 25 ? 19 : m.stage + 1).padStart(2, '0')}.webp` }],
       [m.sprite, { url: `assets/monsters/${m.texture}${m.animated ? '-0' : ''}.webp` }],
       ...(m.animated ? [[`${m.sprite}-alt`, { url: `assets/monsters/${m.texture}-1.webp` }]] : []),
     ]),
@@ -303,7 +306,7 @@ class AssetLoader {
   }
   loadWeapon(id) {
     if (id === 'tap') return this.load('diamond-sword');
-    if (id === 'nuke') return this.load('nuke');
+    if (id === 'nuke' || id === 'magnet') return this.load(id);
     if (['firework', 'bottles', 'rpg', 'portal', 'acid', 'airstrike'].includes(id)) return Promise.all([this.load(id),this.load(id+'-projectile')]);
     if (
       ['flamethrower', 'minigun', 'sawlauncher', 'tesla', 'cryo', 'railgun', 'sonic', 'thunder'].includes(id)
@@ -342,7 +345,8 @@ const { monsterAt }=m4;
 const samples = {
   alert: 'alert.mp3',
   menuClick: 'minecraft-click.mp3',
-  nuke: 'tank-boom.mp3',
+  nuke: 'smash-nuke_plane.mp3',
+  nukeBoom: 'smash-nuke_explosion.mp3',
   firework: 'smash-firework.mp3',
   fireworkBoom: 'smash-fireworkBoom.mp3',
   bottles: 'smash-bottles.mp3',
@@ -643,6 +647,9 @@ function fresh() {
     stamp: 0,
     tokens: [],
     noAds: false,
+    noReload: false,
+    superPack: false,
+    hasHerobrine: false,
     daily: { date: 0, claimed: 0, kills: 0, weak: 0, used: [] },
   };
 }
@@ -707,6 +714,12 @@ function hit(s, amount, id, weak) {
   if (s.hp <= 0 || !Number.isFinite(amount) || amount <= 0) return null;
   // Preserve fractions across hits, including the first 10% increase on the sword.
   const effective = amount + s.remainder;
+  if (s.secretBoss) {
+    const dealt = Math.min(s.hp, Math.max(1, Math.round(effective)));
+    s.hp -= dealt;
+    s.remainder = s.hp ? Math.max(-0.5, effective - dealt) : 0;
+    return {dealt, gain:0, dead:s.hp===0};
+  }
   const dealt = Math.min(s.hp, Math.max(1, Math.round(effective))),
     before = payout(s.kills, s.hp);
   s.hp -= dealt;
@@ -783,6 +796,11 @@ function valid(s) {
   if (!Number.isFinite(s.remainder) || Math.abs(s.remainder) > 0.500001 || !int(s.coins)) return null;
   if (s.extra && (!['streak','last','week','weekBase','claimed','interrupts'].every(k=>int(s.extra[k])) || !['streakClaim','ranked','rankClaim'].every(k=>typeof s.extra[k]==='boolean'))) delete s.extra;
   if (!int(s.milestones, 15) || !int(d.claimed, 15)) return null;
+  s.noAds = s.noAds === true;
+  s.noReload = s.noReload === true;
+  s.superPack = s.superPack === true;
+  s.hasHerobrine = s.hasHerobrine === true || s.superPack;
+  if (s.superPack) { s.noAds = true; if (!s.owned.includes("magnet")) s.owned.push("magnet"); }
   s.v = 5;
   s.milestones |= d.claimed;
   delete s.masterPractice;
@@ -1081,6 +1099,9 @@ const m13=(()=>{
  * Fragments are source-rects of the original texture, so effects still match every mob art. */
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// Original smoke texture routine from Smash weapons_v149.js.
+const rand=(a,b)=>a+Math.random()*(b-a);
+function makeSmokeTexture(size=160,green=false){const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d'),cx=size/2,cy=size/2;for(let i=0;i<18;i++){const x=cx+rand(-size*.17,size*.17),y=cy+rand(-size*.15,size*.15),r=rand(size*.18,size*.38),gr=g.createRadialGradient(x-r*.2,y-r*.25,2,x,y,r);const a=rand(.08,.18);gr.addColorStop(0,green?`rgba(126,134,80,${a+.08})`:`rgba(108,101,92,${a+.06})`);gr.addColorStop(.55,green?`rgba(80,85,52,${a})`:`rgba(70,67,63,${a})`);gr.addColorStop(1,'rgba(35,34,32,0)');g.fillStyle=gr;g.beginPath();g.arc(x,y,r,0,TAU);g.fill()}return c}
 function closestRectDistance(x, y, r) {
   const px = clamp(x, r.x, r.x + r.width),
     py = clamp(y, r.y, r.y + r.height);
@@ -1118,18 +1139,26 @@ class MonsterPhysics {
     this.offsetX = this.offsetY = this.vx = this.vy = this.rot = this.rv = 0;
     this.dead = false;
   }
-  trail(x, y, color = '#c1c8a9') {
-    if (this.smoke.length >= 60) this.smoke.shift();
+  trail(x, y, green = false, scale = 1) {
+    if (this.smoke.length >= 180) this.smoke.shift();
     this.smoke.push({
       x,
       y,
       vx: (Math.random() - 0.5) * 30,
       vy: -25 - Math.random() * 20,
-      r: 3 + Math.random() * 5,
-      ttl: 0.3,
-      max: 0.3,
-      color,
+      r: (8 + Math.random() * 5) * scale,
+      ttl: 0.65,
+      max: 0.65,
+      green,
+      trail: true,
     });
+  }
+  smokeCloud(x, y, scale = 1) {
+    for (let i=0;i<14;i++) {
+      if (this.smoke.length >= 180) this.smoke.shift();
+      const a=rand(0,TAU), speed=rand(15,55)*scale, life=rand(.9,1.5);
+      this.smoke.push({x,y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed-20*scale,r:rand(12,24)*scale,ttl:life,max:life,green:true});
+    }
   }
   hit({ x, y, rect, image, killed = false, blast = 0, radius = 0, force = 1 }) {
     const cx = rect.x + rect.width / 2,
@@ -1306,7 +1335,7 @@ class MonsterPhysics {
       s.y += s.vy * dt;
       s.vx *= Math.exp(-2 * dt);
       s.vy -= 20 * dt;
-      s.r += dt * 12;
+      s.r += dt * (s.trail ? 22 : 12);
     }
     this.smoke = this.smoke.filter((s) => s.ttl > 0);
     for (const b of this.blasts) b.ttl -= dt;
@@ -1382,17 +1411,15 @@ class MonsterPhysics {
     }
     c.globalCompositeOperation = 'source-over';
     for (const s of this.smoke) {
-      c.globalAlpha = clamp(s.ttl / s.max, 0, 1) * 0.55;
-      c.fillStyle = s.color;
-      c.beginPath();
-      c.arc(s.x, s.y, s.r, 0, TAU);
-      c.fill();
+      const tex = s.green ? (this.greenSmokeTex ||= makeSmokeTexture(160,true)) : (this.smokeTex ||= makeSmokeTexture(160,false));
+      c.globalAlpha = clamp(s.ttl / s.max, 0, 1) * (s.trail ? .55 : .32);
+      c.drawImage(tex,s.x-s.r*2,s.y-s.r*2,s.r*4,s.r*4);
     }
     c.restore();
   }
 }
 
-return {closestRectDistance,blastDamage,MonsterPhysics};})();
+return {closestRectDistance,blastDamage,MonsterPhysics,makeSmokeTexture};})();
 const m11=(()=>{
 const { targets }=m12;
 const { weaponById }=m5;
@@ -1441,7 +1468,7 @@ class WeaponSystem {
       locked: false,
       buffer: 0,
       global: 0,
-      attackMarks: null,
+      attackMarks: null, magnet: null, nukeBomb: null,
     });
     this.slots = {};
     if (this.held) this.aim = this.r.center;
@@ -1451,6 +1478,7 @@ class WeaponSystem {
     return (this.slots[id] ??= { ammo: weaponById(id, this.s.power).magazine, cd: 0, loading: 0, count: 0 });
   }
   release() {
+    this.magnet = null;
     this.held = false;
     this.buffer = 0;
     this.spin = 0;
@@ -1473,6 +1501,7 @@ class WeaponSystem {
     } else this.buffer = 0.16;
   }
   lift() {
+    if(this.magnet?.phase==='pull') { this.magnet.phase='throw'; this.magnet.elapsed=0; this.magnet.from=this.magnet.amount; }
     this.held = false;
     this.spin = 0;
     this.audio.stopLoops();
@@ -1480,6 +1509,7 @@ class WeaponSystem {
   reload() {
     const w = weaponById(this.s.equipped, this.s.power),
       slot = this.slot();
+    if (this.s.noReload) { slot.loading = 0; slot.ammo = w.magazine; return; }
     if (slot.loading || slot.ammo >= w.magazine || this.locked) return;
     slot.loading = w.reload;
     slot.reloadTotal = w.reload;
@@ -1487,7 +1517,7 @@ class WeaponSystem {
     this.audio.play('reload', 0.28);
   }
   nextDelay() {
-    const boss = this.s && monsterAt(stageOf(this.s.kills)).boss;
+    const boss = this.s && monsterAt(this.s.secretBoss ? 25 : stageOf(this.s.kills)).boss;
     return (boss ? 10 : 12) + Math.random() * 2;
   }
   get incoming() {
@@ -1506,8 +1536,8 @@ class WeaponSystem {
   }
   ringAt(offset=0) {
     const b = this.r.monsterRect;
-    const index = stageOf(this.s.kills);
-    const [u, v] = targets[monsterAt(index).texture][(this.step + index + offset) % 5];
+    const index = this.s.secretBoss ? 25 : stageOf(this.s.kills);
+    const [u, v] = (targets[monsterAt(index).texture] || targets.herobrine)[(this.step + index + offset) % 5];
     return {
       x: b.x + u * b.width,
       y: b.y + v * b.height,
@@ -1580,23 +1610,56 @@ class WeaponSystem {
     this.global = Math.max(0, this.global - dt);
     for (const [id, a] of Object.entries(this.slots)) {
       a.cd = Math.max(-dt, a.cd - dt);
+      if (s.noReload) { a.loading = 0; a.ammo = weaponById(id, s.power).magazine; }
       if (a.loading > 0 && (a.loading = Math.max(0, a.loading - dt)) === 0) a.ammo = weaponById(id, this.s.power).magazine;
     }
     this.updateDebris(dt);
+    // Smash v149 Nuke.update: gravity-driven descent, with coordinates scaled to this arena.
+    if (this.nukeBomb) {
+      const b = this.nukeBomb;
+      b.life -= dt;
+      b.vy += 360 * dt;
+      b.y += b.vy * dt;
+      if (b.y >= b.ground - 100 || b.life <= 0) {
+        this.nukeBomb = null;
+        this.r.nukeExplosion(b.x, b.ground);
+        this.audio.play('nukeBoom', .65);
+        this.apply('nuke', s.hp, this.r.center.x, this.r.center.y, false, Math.min(this.r.width,this.r.height)*.48);
+        return;
+      }
+    }
     this.stun = Math.max(0, this.stun - dt);
 
-    const boss = monsterAt(stageOf(s.kills)).boss;
-    if (this.active && !this.stun && !s.practice) {
+    if(w.id==='magnet') {
+      const a=this.slot();
+      if(this.held && !this.magnet && !this.stun && a.cd<=0 && !a.loading && this.buffer>0) {
+        this.magnet={phase:'pull',elapsed:0,amount:0}; this.active=true;
+      }
+      const m=this.magnet;
+      if(m) {
+        m.elapsed+=dt;
+        if(m.phase==='pull') m.amount=Math.min(1,m.elapsed/2);
+        else if(m.phase==='throw' && m.elapsed>=.28) {
+          m.phase='return'; m.elapsed=0; a.cd=w.interval; this.kick=1;
+          const b=this.r.monsterRect;
+          if(!s.practice && !s.daily.used.includes('magnet')) s.daily.used.push('magnet');
+          this.audio.play('rpg',.45);
+          this.apply('magnet',damage(s,'magnet')*(.15+.85*m.from),b.x+b.width/2,b.y+b.height/2,false,Math.min(180,this.r.height*.22));
+        } else if(m.phase==='return' && m.elapsed>=.45) this.magnet=null;
+      }
+    }
+    const boss = monsterAt(s.secretBoss ? 25 : stageOf(s.kills)).boss;
+    if (this.active && !this.stun && (!s.practice || s.secretBoss)) {
       this.attack -= dt;
       if (!this.attackMarks && this.attack <= (stageOf(s.kills)>=7 ? 3.4 : FLIGHT_SECONDS)) {
-        const k=stageOf(s.kills), mode=k<7?0:k<15?1+(this.step%2):1+(this.step%3);
+        const k=s.secretBoss ? 25 : stageOf(s.kills), mode=k<7?0:k<15?1+(this.step%2):1+(this.step%3);
         const count=mode===1?2:mode===3?3:1;
         this.attackMarks={duration:mode?3.4:FLIGHT_SECONDS,points:Array.from({length:count},(_,i)=>({index:i*2,left:mode===2?3:1}))};
         this.attack=this.attackMarks.duration;
         this.throwSeed=Math.random(); this.step++;
       }
       if (this.attack <= 0) {
-        const hurt = Math.ceil((boss ? 32 : 21) / (s.equipped === 'tank' ? 2 : 1));
+        const hurt = Math.ceil((s.secretBoss ? 45 : boss ? 32 : 21) / (s.equipped === 'tank' ? 2 : 1));
         s.hero -= hurt;
         this.r.minerHit(hurt);
         this.attackMarks = null;
@@ -1614,10 +1677,10 @@ class WeaponSystem {
         if (s.hp > 0 && this.attack > 4 && this.attack < 9) this.audio.play(this.audio.death, 0.2);
       }
     }
-    if (this.held && w.id === 'minigun' && !this.slot().loading) this.spin = Math.min(1, this.spin + dt);
+    if (this.held && w.id === 'minigun' && !this.slot().loading) this.spin = Math.min(1, this.spin + dt * (1 + Math.min(.5, .007 * s.power)));
     else this.spin = 0;
     if (
-      (this.held || this.buffer > 0) &&
+      w.id !== 'magnet' && (this.held || this.buffer > 0) &&
       !this.stun &&
       !this.global &&
       this.slot().cd <= 0 &&
@@ -1637,8 +1700,11 @@ class WeaponSystem {
       b.y = b.oy + (b.ty - b.oy) * t - b.arc * 4 * t * (1 - t);
       b.vx = b.x - b.prevX;
       b.vy = b.y - b.prevY;
-      if (b.kind === 'rocket' && Math.floor(b.age * 34) !== Math.floor((b.age - dt) * 34))
-        this.r.physics.trail(b.x, b.y);
+      if (b.kind === 'rocket' || b.id === 'acid') {
+        const scale=this.r.view.scale, step=Math.max(3,10*scale);
+        const n=Math.min(12,Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)/step)));
+        for(let j=0;j<n;j++) this.r.physics.trail(b.prevX+b.vx*j/n,b.prevY+b.vy*j/n,b.id==='acid',scale);
+      }
       if (!b.back && straightShot(b.id)) {
         const n = Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)/3));
         for (let j=1;j<=n;j++) {
@@ -1672,10 +1738,12 @@ class WeaponSystem {
     a.cd = w.interval + Math.min(0, a.cd) + (id === 'minigun' ? 0.092 * (1 - this.spin) : 0);
     a.count++;
     if (id === 'nuke') {
-      if (!mastered(this.s)) return;
-      this.audio.play('nuke', .65);
+      if (!mastered(this.s) || this.nukeBomb) return;
+      const ground = r.floor || r.height * .78;
+      const scale = ground / 900;
+      this.nukeBomb = {x: clamp(p.x / r.width, .14, .86), y: -330, vy: 390, life: 4, ground: ground / scale};
       this.release();
-      this.apply(id, this.s.hp, r.center.x, r.center.y, false, Math.min(r.width,r.height)*.48);
+      this.audio.play('nuke', .65);
       return;
     }
     if (!this.s.practice && !this.s.daily.used.includes(id)) this.s.daily.used.push(id);
@@ -1731,7 +1799,7 @@ class WeaponSystem {
       if (id === 'tap') this.land({ ...proj, x: tx, y: ty });
       else this.bullets.push(proj);
     }
-    if (w.magazine && --a.ammo === 0) this.reload();
+    if (w.magazine && !this.s.noReload && --a.ammo === 0) this.reload();
   }
   land(b) {
     if (this.locked || b.back) return;
@@ -2010,11 +2078,12 @@ const specs = {
   grenade: ['grenade', 110, 0.52, 0.45],
   firework: ['firework', 210, .94, .45],
   bottles: ['bottles', 210, .94, .45],
-  rpg: ['rpg', 210, .94, .45],
+  rpg: ['rpg', 310, .94, .45],
   portal: ['portal', 210, .94, .45],
   acid: ['acid', 210, .94, .45],
   airstrike: ['airstrike', 210, .94, .45],
 
+  magnet: ['magnet', 250, .96, .44],
   tank: ['tank', 290, 0.991, 0.328],
   flamethrower: ['flamethrower', 231, 0.988, 0.463],
   minigun: ['minigun', 252, 0.993, 0.428],
@@ -2046,7 +2115,7 @@ function poseFor(renderer, id, aim) {
   if (!image) return null;
   const { ammo, scale: s, portrait, right, start } = renderer.view;
   const hero = renderer.minerRect,
-    mob = renderer.monsterRect;
+    mob = renderer.baseMonsterRect || renderer.monsterRect;
   const pad = Math.max(3, 3 * s);
   const left = hero.x + hero.width + pad;
   const end = portrait ? right - pad : mob.x - Math.max(14, 28 * s);
@@ -2085,7 +2154,7 @@ function poseFor(renderer, id, aim) {
   const height = width * aspect;
   const desired = anchor - ((hi - lo) * width) / 2 + (id === 'tank' ? 82 * s : 0) - kick * (id==='tank'?18:4) * s;
   const x = Math.min(end - (hi - lo) * width, Math.max(left, desired));
-  const y = ammo.top - Math.max(0.7, s);
+  const y = ammo.top - Math.max(0.7, s) + (id === 'acid' ? 16 * s : 0);
   const ox = x - lo * width,
     oy = y - bottom * width + (id==='tank'?Math.sin(renderer.time*48)*.8*s:0);
   const point = (u, v) => ({
@@ -2112,7 +2181,7 @@ const m14=(()=>{
 const { windup, renderThrow, hitBurst }=m15;
 const { measure, arrange, poseFor }=m16;
 const { BURST, FPS }=m1;
-const { MonsterPhysics }=m13;
+const { MonsterPhysics, makeSmokeTexture }=m13;
 const { minerAtStage }=m10;
 const { monsterAt }=m4;
 const TAU = Math.PI * 2;
@@ -2225,6 +2294,7 @@ class SceneRenderer {
   }
   specialImpact(id, x, y, bullet = null) {
     if (!['firework','sonic','acid','portal','bottles'].includes(id)) return; // Mob-colored debris is emitted by physics.hit.
+    if (id === 'acid') { this.physics.smokeCloud(x,y,this.view.scale); return; }
     const particles =
       id === 'firework'
         ? 34
@@ -2276,7 +2346,27 @@ class SceneRenderer {
     this.hurt = 0.74;
     this.lastHurt = hurt;
   }
+  // Smash v149 Nuke.explode/update/draw, in original 900-unit arena coordinates.
+  nukeExplosion(x, ground) {
+    const y=ground-18, rings=[], fx=[], rand=(a,b)=>a+Math.random()*(b-a);
+    for(let j=0;j<3;j++) rings.push({r:30,max:570+j*190,life:.9+j*.18,maxLife:.9+j*.18});
+    const count=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent||'')?44:72;
+    for(let i=0;i<count;i++){const a=rand(0,TAU),sp=rand(100,880),kind=i<count*.32?'spark':i<count*.55?'fire':'smoke';
+      fx.push({x:0,y:0,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-rand(0,260),life:kind==='smoke'?rand(2.2,5.4):rand(.5,1.6),max:kind==='smoke'?5.4:1.6,r:kind==='smoke'?rand(18,58):rand(2,11),kind});}
+    this.nukeFx={x,y,ground,rings,fx,flash:1,after:1};
+    this.shake=1;
+  }
+  drawNukeFx(c,w,h) {
+    const n=this.nukeFx;if(!n)return;
+    const scale=(this.floor||h*.78)/n.ground;
+    c.save();c.translate(n.x*w,n.y*scale);c.scale(scale,scale);
+    for(const r of n.rings){const k=Math.max(0,Math.min(1,r.life/r.maxLife));c.save();c.globalCompositeOperation='screen';c.globalAlpha=.65*k;c.strokeStyle='#fff2c8';c.lineWidth=20*k+4;c.beginPath();c.arc(0,0,r.r,0,TAU);c.stroke();c.restore();}
+    for(const f of n.fx){const k=Math.max(0,Math.min(1,f.life/f.max));c.save();if(f.kind==='smoke'){c.globalAlpha=.16*Math.min(1,k*4);const tex=this.nukeSmokeTex ||= makeSmokeTexture(180,false);c.drawImage(tex,f.x-f.r*1.7,f.y-f.r*1.7,f.r*3.4,f.r*3.4);}else{c.globalCompositeOperation='lighter';c.globalAlpha=k;c.fillStyle=f.kind==='fire'?'#ff6e18':'#ffe08a';c.beginPath();c.arc(f.x,f.y,f.r,0,TAU);c.fill();}c.restore();}c.restore();
+    c.save();c.globalCompositeOperation='screen';if(n.after>.006){c.fillStyle='#fff8e8';c.globalAlpha=Math.min(.58,n.after*.34);c.fillRect(0,0,w,h);}if(n.flash>.003){c.fillStyle='#fff';c.globalAlpha=Math.min(1,n.flash*1.2);c.fillRect(0,0,w,h);}c.restore();
+  }
   update(dt) {
+    const n=this.nukeFx;
+    if(n){n.flash*=Math.exp(-dt*15);n.after*=Math.exp(-dt*.54);for(const r of n.rings){r.life-=dt;r.r+=(r.max-r.r)*(1-Math.exp(-dt*6));}n.rings=n.rings.filter(r=>r.life>0);for(const f of n.fx){f.life-=dt;f.x+=f.vx*dt;f.y+=f.vy*dt;if(f.kind==='smoke'){f.vy-=22*dt;f.vx*=Math.exp(-dt*.45);f.r+=16*dt;}else{f.vy+=360*dt;f.vx*=Math.exp(-dt*.8);}}n.fx=n.fx.filter(f=>f.life>0);if(!n.fx.length&&!n.rings.length&&n.after<=.006&&n.flash<=.003)this.nukeFx=null;}
     for (const p of this.specialFx) {
       p.life -= dt;
       p.px = p.x;
@@ -2337,7 +2427,7 @@ class SceneRenderer {
         ? (this.assets.get(`${monster.sprite}-alt`) ?? this.assets.get(monster.sprite))
         : this.assets.get(monster.sprite);
     const naturalRatio = image ? image.width / image.height : 0.75;
-    const { hero, cx, y, ground, width, height, bob, x } = arrange(
+    let { hero, cx, y, ground, width, height, bob, x } = arrange(
       this.view,
       state.stage,
       naturalRatio,
@@ -2345,6 +2435,20 @@ class SceneRenderer {
     );
     this.minerRect = hero;
     const { portrait, scale } = this.view;
+    this.baseMonsterRect={x,y,width,height};
+    const mag=this.weaponSystem?.magnet;
+    if(mag && state.equipped==='magnet') {
+      const baseX=x,baseY=y;
+      const o=this.muzzlePoint('magnet',this.weaponSystem.aim || {x:cx,y:y+height/2});
+      const tx=portrait?Math.max(3,Math.min(this.view.right-width-4,o.x-width/2)):Math.max(3,Math.min(baseX,o.x+12));
+      const ty=portrait?Math.min(this.view.hud.top-height-5,o.y-height-12):baseY;
+      const wall=this.view.right-width-4;
+      const ease=t=>t*t*(3-2*t);
+      if(mag.phase==='pull'){const t=ease(mag.amount);x=baseX+(tx-baseX)*t;y=baseY+(ty-baseY)*t;}
+      else if(mag.phase==='throw'){const t=Math.min(1,mag.elapsed/.28);x=baseX+(tx-baseX)*ease(mag.from);y=baseY+(ty-baseY)*ease(mag.from);x+=(wall-x)*t*t;y+=(baseY-y)*t;}
+      else {const t=ease(Math.min(1,mag.elapsed/.45));x=wall+(baseX-wall)*t;}
+      cx=x+width/2;
+    }
     this.monsterRect = { x, y, width, height };
     this.collisionImage = image;
     this.collisionPose = null;
@@ -2517,6 +2621,15 @@ class SceneRenderer {
     }
     c.restore();
     if (this.weaponSystem) this.drawWeapon(c, state);
+    const bomb = this.weaponSystem?.nukeBomb;
+    const bombImage = bomb && this.assets.get('nuke');
+    if (bombImage) {
+      const scale = (this.floor || h * .78) / bomb.ground;
+      const bh = 330 * scale * (1 + Math.sin(performance.now() * .005) * .01);
+      const bw = bh * bombImage.width / bombImage.height;
+      c.drawImage(bombImage, bomb.x * w - bw / 2, bomb.y * scale - bh / 2, bw, bh);
+    }
+    this.drawNukeFx(c,w,h);
   }
   drawWeapon(c, state) {
     const sys = this.weaponSystem,
@@ -2581,6 +2694,10 @@ class SceneRenderer {
     }
     c.save();
     c.lineCap = 'round';
+    if(id==='magnet' && sys.magnet?.phase==='pull') {
+      const o=this.muzzlePoint(id,aim),p=this.center;
+      for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#248aff','#75eaff','#ffffff'][j];c.lineWidth=4-j;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){const t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+Math.sin(t*Math.PI)*Math.sin(i*3+this.time*25+j)*12);}c.stroke();}
+    }
     if(id==='tesla' && sys.held && !sys.slot().loading && !sys.stun && !sys.locked && sys.aim && sys.aimAllowed(sys.aim)){const o=this.muzzlePoint(id,sys.aim),p=sys.aim;for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#37bfff','#b9faff','#ffffff'][j];c.lineWidth=5-j*1.6;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){let t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+(i===16?0:Math.sin(i*9+this.time*80+j)*12));}c.stroke();}}
     for (const b of sys.bullets) {
       if (b.kind === 'bullet') {
@@ -2700,7 +2817,7 @@ class SceneRenderer {
             for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#ff56ab','#66eaff','#ffdf46'][j];c.arc(-j*12,0,18+j*9,-.85,.85);c.stroke();}
           }
         } else if (im) {
-          const iw = b.id === 'sawlauncher' ? 37 : b.id === 'awp' ? 24 : b.id === 'shotgun' ? 14 : 16,
+          const iw = b.id === 'acid' ? 52 * this.view.scale : b.id === 'sawlauncher' ? 37 : b.id === 'awp' ? 24 : b.id === 'shotgun' ? 14 : 16,
             ih = (iw * im.height) / im.width;
           c.rotate(b.id === 'sawlauncher' ? b.age * 18 : 0);
           c.drawImage(im, -iw * 0.5, -ih * 0.5, iw, ih);
@@ -2716,7 +2833,7 @@ class SceneRenderer {
       } else {
         const key = ['bottles','portal','rpg','firework','airstrike'].includes(b.id) ? b.id+'-projectile' : b.kind === 'grenade' ? 'grenade' : 'tank-shell',
           im = this.assets.get(key);
-        const sz = b.kind === 'grenade' ? 58 * this.view.scale : 27;
+        const sz = b.id === 'rpg' ? 82 * this.view.scale : b.id === 'firework' ? 64 * this.view.scale : b.kind === 'grenade' ? 58 * this.view.scale : 27;
         c.save();
         c.translate(b.x, b.y);
         c.rotate(b.kind === 'grenade' ? b.age * 9 : Math.atan2(b.vy, b.vx));
@@ -2871,7 +2988,7 @@ const put = (key, v) => {
   if (a.textContent !== String(v)) a.textContent = v;
 };
 const thumb = (id) =>
-  asset('assets/' + (['railgun', 'cryo'].includes(id) ? 'special' : 'thumb') + '/' + id + '.webp');
+  asset('assets/' + (['railgun', 'cryo', 'magnet'].includes(id) ? 'special' : 'thumb') + '/' + id + '.webp');
 const pic = (id) => '<img loading="lazy" alt="" src="' + thumb(id) + '">';
 const cash = (n) => '<img src="' + asset('assets/ui/coin.webp') + '" alt="монет">' + fmt(n);
 const fmt = (n) => n.toLocaleString('ru-RU');
@@ -2899,7 +3016,7 @@ class UI {
       put(
         'level',
         s.practice
-          ? 'Тренировка • Выйти'
+          ? (s.secretBoss ? 'Секретный босс • Выйти' : 'Тренировка • Выйти')
           : (lap(s.kills) ? 'Круг ' + (1 + lap(s.kills)) + '  •  ' : '') +
               (m.boss ? 'Босс ' : 'Уровень ') +
               (stage + 1) +
@@ -2914,7 +3031,7 @@ class UI {
       const d = $('dock'),
         x = d.scrollLeft,
         y = d.scrollTop;
-      d.innerHTML = [...WEAPONS, ...(s.owned.includes('nuke')?[NUKE]:[])].map((g) => {
+      d.innerHTML = [...WEAPONS, ...(s.owned.includes('nuke')?[NUKE]:[]), ...(s.owned.includes('magnet')?[weaponById('magnet')]:[])].map((g) => {
         const yes = s.owned.includes(g.id),
           locked = !yes;
         return (
@@ -2941,7 +3058,7 @@ class UI {
       today(main, day(net.now())).some((t) => t.ready && !t.got),
     );
     const hp = sys.locked ? 0 : s.hp,
-      mx = maxHP(sys.locked ? s.kills - 1 : s.kills);
+      mx = s.secretBoss ? s.secretMaxHP : maxHP(sys.locked ? s.kills - 1 : s.kills);
     $('hp1').style.width = s.hero + '%';
     $('hp2').style.width = (hp / mx) * 100 + '%';
     put('h1', sys.stun ? '' : s.hero + ' / 100');
@@ -2949,11 +3066,11 @@ class UI {
     const hpText = fmt(hp) + ' / ' + fmt(mx);
     put('h2', hpText);
     $('h2').classList.toggle('long', hpText.length > 15);
-    $('ammo').disabled = !w.magazine || a.ammo === w.magazine || !!a.loading;
-    put('load', a.loading ? a.loading.toFixed(1) + ' с' : w.magazine ? a.ammo + ' / ' + w.magazine : w.id==='nuke'?'Бомба':'Меч');
+    $('ammo').disabled = s.noReload || !w.magazine || a.ammo === w.magazine || !!a.loading;
+    put('load', s.noReload && w.magazine ? '∞' : a.loading ? a.loading.toFixed(1) + ' с' : w.magazine ? a.ammo + ' / ' + w.magazine : w.id==='nuke'?'':'Меч');
     const n = damage(s, w.id),
       display = n < 10 ? String(Math.round(n * 10) / 10).replace('.', ',') : fmt(Math.round(n));
-    put('stat', w.id==='nuke'?'Мгновенная победа':(w.pellets > 1 ? w.pellets + ' × ' : '') + display + ' урона');
+    put('stat', w.id==='nuke'?'Ядерка':(w.pellets > 1 ? w.pellets + ' × ' : '') + display + ' урона');
     $('stat').classList.toggle('long', $('stat').textContent.length > 11);
     $('stat').classList.toggle('dense', $('stat').textContent.length > 13);
     $('load').classList.toggle('long', $('load').textContent.length >= 8);
@@ -3009,14 +3126,14 @@ class UI {
       html = `<div class="boost"><b>Уровень: <strong class="power-level">${s.power}</strong></b><span>+10% урона · больше боезапас · быстрее перезарядка</span>
       <button data-action="up" class="gold" ${full || s.coins < price(s) ? 'disabled' : ''}>
       ${full ? (s.power === MAX_POWER ? 'Максимум' : 'После победы') : $('power').querySelector('svg').outerHTML + cash(price(s))}</button></div><div class="armory">`;
-      for (const w of [...WEAPONS, ...(s.owned.includes('nuke')?[NUKE]:[])]) {
+      for (const w of [...WEAPONS, ...(s.owned.includes('nuke')?[NUKE]:[]), ...(s.owned.includes('magnet')?[weaponById('magnet')]:[])]) {
         const owned = s.owned.includes(w.id),
           active = w.id === s.equipped,
           master = w.id === 'tank' && wasMaster;
         html += `<article id="card-${w.id}" class="tile ${master ? 'master' : ''} ${active ? 'using' : owned ? '' : 'later'}">
           <b>${master ? 'Салютный танк' : w.name}</b>
           <div class="art">${pic(w.id)}</div>
-          <small>${w.id==='nuke'?'Мгновенная победа':(w.pellets > 1 ? '7 × ' : '')+fmt(Math.round(damage(s,w.id)*10)/10)+' урона'}</small>
+          <small>${w.id==='nuke'?'Ядерка':(w.pellets > 1 ? '7 × ' : '')+fmt(Math.round(damage(s,w.id)*10)/10)+' урона'}</small>
           <button data-equip="${w.id}" class="${active ? 'chosen' : owned ? 'gold' : 'closed'}" ${active || !owned ? 'disabled' : ''}>${active ? 'ВЫБРАНО' : owned ? 'Выбрать' : '<svg><use href="#lock"/></svg>Ур. ' + w.level}</button></article>`;
       }
       html += '</div>';
@@ -3029,14 +3146,14 @@ class UI {
       ];
       html = `<div class="summary"><div><b>Пройдено ${p.percent}%</b><div class="bar"><i style="width:${p.percent}%"></i></div></div>
         <div class="steps">${stats.map(([label, n, max]) => `<span>${label}<b>${n} / ${max}</b></span>`).join('')}</div></div>
-        <div class="reward ${wasMaster ? 'won' : ''}">${pic('nuke')}<div><b>${wasMaster ? 'Ядерная бомба открыта!' : 'За 100% — ядерная бомба'}</b>
-        <p>${wasMaster ? 'Мгновенно побеждает противника. Салютный танк также сохранён.' : 'Пройди 25 уровней, открой всё оружие и забери каждый из четырёх бонусов хотя бы раз.'}</p></div>
+        <div class="reward ${wasMaster ? 'won' : ''}">${pic('nuke')}<div><b>${wasMaster ? 'Ядерка открыта!' : 'За 100% — ядерка'}</b>
+        <p>${wasMaster ? 'Побеждает противника после падения и взрыва. Салютный танк также сохранён.' : 'Пройди 25 уровней, открой всё оружие и забери каждый из четырёх бонусов хотя бы раз.'}</p></div>
         ${wasMaster ? '<button class="gold" data-equip="nuke">Выбрать</button>' : ''}</div>
         <h2>Пройденные бои</h2><p>Нажми на побеждённого моба для тренировки без наград.</p><div class="book">`;
       for (const m of MONSTERS) {
-        const open = m.stage < s.kills;
-        html += `<button data-practice="${m.stage}" ${open ? '' : 'disabled'}><span>${m.stage + 1}${m.boss ? ' • БОСС' : ''}</span>
-          <img loading="lazy" src="${asset(MANIFEST[m.sprite].url)}" alt="">${m.stage > s.kills ? '???' : m.name}</button>`;
+        const open = m.stage === 25 ? s.hasHerobrine : m.stage < s.kills;
+        html += `<button data-practice="${m.stage}" ${open ? '' : 'disabled'}><span>${m.stage === 25 ? 'СЕКРЕТНЫЙ' : m.stage + 1}${m.boss ? ' • БОСС' : ''}</span>
+          <img loading="lazy" src="${asset(MANIFEST[m.sprite].url)}" alt="">${m.stage === 25 ? (open ? m.name : 'Херобрин • Супернабор') : m.stage > s.kills ? '???' : m.name}</button>`;
       }
       html += '</div>';
     } else if (tab === 'quests') {
@@ -3088,26 +3205,22 @@ class UI {
         }
       });
     } else if (tab === 'store') {
-      const demo = !net.sdk;
-      const packs = demo ? [{ amount: 250 }, { amount: 5000 }] : net.catalog;
-      html =
-        '<div class="packs">' +
-        packs
-          .map(
-            (p) => `<article class="tile"><b>${fmt(p.amount)} монет</b>
-        <div class="art pile">${('<img src="' + asset('assets/ui/coin.webp') + '" alt="">').repeat(p.amount < 500 ? 1 : 3)}</div>
-        ${demo ? '<small>В Яндекс Играх</small>' : '<button class="gold" data-pay="' + p.id + '">' + fmt(Number(p.price)) + ' <img class="yan" alt="Ян"></button>'}</article>`,
-          )
-          .join('') +
-        '</div>';
-      if (demo)
-        html +=
-          '<p class="footnote">В локальной версии покупки отключены. Цены в Янах появятся на площадке.</p>';
-      else if (!packs.length)
-        html +=
-          '<p class="footnote">' +
-          (!net.auth ? 'Для покупок войди в аккаунт Яндекса.' : 'Сейчас нет доступных наборов.') +
-          '</p>';
+      const offers = [
+        ['mvm3_coins_1500','1 500 монет','coins-small',9],
+        ['mvm3_coins_5000','5 000 монет','coins-medium',29],
+        ['mvm3_coins_10000','10 000 монет','coins-large',69],
+        ['mvm3_no_ads','Без рекламы','no-ads',49],
+        ['mvm3_superpack','Супернабор','',99],
+        ['mvm3_no_reload','Без перезарядки','infinity',19]
+      ];
+      const img = (path) => `<img src="${asset(path)}" alt="">`;
+      const storeImg = (name) => img('assets/store/'+name+'.webp');
+      html = '<div class="donation-grid">'+offers.map(([id,name,icon,price],i)=>{
+        const product = net.catalog.find(p=>p.id===id);
+        const owned = i===3 ? s.noAds : i===4 ? s.superPack : i===5 ? s.noReload : false;
+        const art = i===4 ? '<div class="bundle-items"><div>'+img('assets/monsters/herobrine.webp')+'<small>Херобрин</small></div><strong>+</strong><div>'+storeImg('magnet')+'<small>Магнитная пушка</small></div><strong>+</strong><div>'+storeImg('no-ads')+'<small>Без рекламы</small></div></div>' : '<div class="art donation-art">'+(i===5?img('assets/special/minigun.webp'):'')+storeImg(icon)+'</div>';
+        return `<article class="tile donation-card ${i===4?'donation-bundle':''} ${i===5?'donation-reload':''}"><b>${name}</b>${art}<button class="gold" ${product&&!owned?'data-pay="'+id+'"':'disabled'}>${owned?'Куплено':product?fmt(Number(product.price))+' Я':price+' Я'}</button></article>`;
+      }).join('')+'</div>';
       if (net.sdk?.adv?.showRewardedVideo)
         html +=
           '<div class="row"><b>Бонус за видео</b><button data-action="ad" class="gold">Смотреть • ' +
@@ -3116,7 +3229,7 @@ class UI {
     } else if (tab === 'win') {
       html =
         '<div class="center"><h2>Все 25 уровней пройдены</h2><p>' +
-        (wasMaster ? 'Ядерная бомба открыта! ' : '') +
+        (wasMaster ? 'Ядерка открыта! ' : '') +
         'Твой рейтинг — ' +
         fmt(score(s)) +
         '. Оружие и общая сила сохраняются. В новом круге у мобов больше здоровья.</p><button class="gold play" data-action="resume">Начать круг ' +
@@ -3124,7 +3237,7 @@ class UI {
         '</button></div>';
     } else {
       html =
-        '<div class="center"><h2>Как играть</h2><p>Нажми на моба или удерживай для серии ударов. Попади в кольцо, когда появятся четыре пульсирующие метки, чтобы прервать атаку. При потере всех ОЗ герой отдыхает 1,6 секунды.</p><p>Выбери оружие на панели. Нажми на патроны для перезарядки. Каждое улучшение даёт +10% урона всему арсеналу, увеличивает запас патронов и сокращает перезарядку до установленных пределов. За каждый бой доступны два новых улучшения до предела силы. Новое оружие открывается бесплатно.</p><p>На клавиатуре — 1–9, R и Esc.</p><p>' +
+        '<div class="center"><h2>Как играть</h2><p>Нажми на моба или удерживай для серии ударов. Попади в кольцо, когда появятся четыре пульсирующие метки, чтобы прервать атаку. При потере всех ОЗ герой отдыхает 1,6 секунды.</p><p>Выбери оружие на панели. Нажми на патроны для перезарядки. Каждое улучшение даёт +10% урона всему арсеналу, увеличивает скорострельность до +50%, запас патронов и сокращает перезарядку до установленных пределов. За каждый бой доступны два новых улучшения до предела силы. Новое оружие открывается бесплатно.</p><p>На клавиатуре — 1–9, R и Esc.</p><p>' +
         (g.save.local ? 'Игра сохраняется на устройстве.' : 'Локальное сохранение недоступно.') +
         '</p><button class="gold play" data-action="resume">Продолжить</button></div>';
     }
@@ -3154,7 +3267,7 @@ return {UI,$};})();
 const m20=(()=>{
 const board = 'mvm_points_v3';
 const cloudKey = 'mvm3_progress';
-const products = { mvm3_coins_250: 250, mvm3_coins_5000: 5000 };
+const products = { mvm3_coins_250: 250, mvm3_coins_1500: 1500, mvm3_coins_5000: 5000, mvm3_coins_10000: 10000, mvm3_no_ads: 0, mvm3_superpack: 0, mvm3_no_reload: 0 };
 
 return {board,cloudKey,products};})();
 const m19=(()=>{
@@ -3293,13 +3406,19 @@ class YandexServices {
     if (!s.tokens.includes(token)) {
       s.tokens.push(token);
       s.coins += products[p.productID];
+      if (p.productID === "mvm3_no_ads") s.noAds = true;
+      if (p.productID === "mvm3_no_reload") s.noReload = true;
+      if (p.productID === "mvm3_superpack") {
+        s.superPack = s.noAds = s.hasHerobrine = true;
+        if (!s.owned.includes("magnet")) s.owned.push("magnet");
+      }
     }
     if (!(await limit(save.write(s, true), 10000))) return false;
     await limit(this.pay.consumePurchase(token), 10000);
     return true;
   }
   async buy(id, s, save) {
-    if (!this.catalog.some((p) => p.id === id) || this.busy) return false;
+    if (!this.catalog.some((p) => p.id === id) || this.busy || (id==='mvm3_no_ads' && s.noAds) || (id==='mvm3_no_reload' && s.noReload) || (id==='mvm3_superpack' && s.superPack)) return false;
     this.busy = true;
     try {
       return await this.grant(s, save, await this.pay.purchase({ id }));
@@ -3395,7 +3514,7 @@ function persist(cloud = true) {
   if (g.main) save.write(g.main, cloud);
 }
 function killed() {
-  transition = BURST.length / FPS + 0.045;
+  transition = Math.max(BURST.length / FPS + 0.045, render.nukeFx ? 2.2 : 0);
   audio.defeat();
   if (!g.s.practice) {
     persist();
@@ -3412,7 +3531,7 @@ function preload(i) {
 }
 async function loadStage() {
   const s = g.s,
-    i = stageOf(s.kills);
+    i = s.secretBoss ? 25 : stageOf(s.kills);
   const [scene, miner] = await preload(i);
   if (scene.failed.length || !miner) await preload(i);
   const weapon = await assets.loadWeapon(s.equipped);
@@ -3424,6 +3543,7 @@ async function loadStage() {
   sys.s = s;
   sys.start();
   render._stage = -1;
+  render.nukeFx = null;
 
   audio.scene(i);
   audio.warm(s.equipped);
@@ -3455,21 +3575,23 @@ async function advance() {
   }
   if (practice) ui.open('book');
   else if (!g.stage) ui.open('win');
-  else if (net.sdk?.adv?.showFullscreenAdv && g.s.kills % 5 === 0 && Date.now()-(g.lastAd || g.startedAt || Date.now())>=180000) {
+  else if (!g.main.noAds && net.sdk?.adv?.showFullscreenAdv && g.s.kills % 5 === 0 && Date.now()-(g.lastAd || g.startedAt || Date.now())>=180000) {
     g.busy=true; pause(); g.lastAd=Date.now();
     net.commercial(()=>{g.busy=false; pause();});
   }
 }
 async function switchMode(i) {
-  if (g.busy || sys.locked || i >= Math.min(g.main.kills, 25)) return;
+  if (g.busy || sys.locked || (i === 25 ? !g.main.hasHerobrine : i >= Math.min(g.main.kills, 25))) return;
   g.busy = true;
   pause();
   g.s = g.main;
   if (i >= 0)
     g.s = {
       ...JSON.parse(JSON.stringify(g.main)),
-      kills: i,
-      hp: maxHP(i),
+      kills: i === 25 ? g.main.kills : i,
+      secretBoss: i === 25,
+      secretMaxHP: i === 25 ? Math.max(maxHP(24)*2, maxHP(g.main.kills)*2) : 0,
+      hp: i === 25 ? Math.max(maxHP(24)*2, maxHP(g.main.kills)*2) : maxHP(i),
       hero: 100,
       practice: true,
       masterPractice: mastered(g.main),
@@ -3628,7 +3750,7 @@ function wire() {
         audio.play('buy');
         persist();
         ui.open('quests');
-        ui.toast(!wasMaster && mastered(g.main) ? 'Открыта ядерная бомба!' : '+' + amount + ' мон.');
+        ui.toast(!wasMaster && mastered(g.main) ? 'Открыта ядерка!' : '+' + amount + ' мон.');
       }
       return;
     }
@@ -3655,7 +3777,11 @@ function wire() {
       const ok = await net.buy(pay, g.main, save);
       g.busy = false;
       ui.open('store');
-      ui.toast(ok ? 'Монеты получены' : 'Покупка не подтверждена');
+      if (ok && g.s.practice) {
+        g.s.noAds = g.main.noAds; g.s.noReload = g.main.noReload; g.s.superPack = g.main.superPack; g.s.hasHerobrine = g.main.hasHerobrine;
+        if (g.main.owned.includes('magnet') && !g.s.owned.includes('magnet')) g.s.owned.push('magnet');
+      }
+      ui.toast(ok ? 'Покупка получена' : 'Покупка не подтверждена');
     }
   };
   window.onresize = () => {

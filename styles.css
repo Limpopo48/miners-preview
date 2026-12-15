@@ -2029,3 +2029,18 @@ html {
 /* 3.5.8 */
 #panel .boost .power-level { color: #984011; font-size: 1.35em; font-weight: 900; }
 #panel #mute { display: none !important; }
+
+/* 3.5.12: donation layout */
+#panel .donation-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:stretch}
+.donation-grid .donation-card {min-width:0;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;padding:8px;gap:6px;text-align:center}
+.donation-grid .donation-bundle {grid-column:span 3}
+.donation-grid .donation-art {height:clamp(48px,12vw,110px);position:relative;display:flex;align-items:center;justify-content:center}
+.donation-grid .donation-art img {width:100%;height:100%;object-fit:contain;position:static}
+.donation-grid .donation-reload .donation-art img:first-child {height:70%;position:absolute;top:0}
+.donation-grid .donation-reload .donation-art img:last-child {height:45%;position:absolute;bottom:0}
+.donation-grid .bundle-items {display:flex;align-items:center;justify-content:space-evenly;gap:4px;min-width:0}
+.donation-grid .bundle-items>div {flex:1;min-width:0;display:flex;flex-direction:column;align-items:center}
+.donation-grid .bundle-items img {width:100%;height:clamp(45px,10vw,90px);object-fit:contain}
+.donation-grid .bundle-items small {font-size:clamp(9px,1.5vw,13px);line-height:1.15}
+.donation-grid .tile b {font-size:clamp(10px,2vw,17px);overflow-wrap:anywhere}
+.donation-grid .tile button {width:100%;margin-top:auto}
