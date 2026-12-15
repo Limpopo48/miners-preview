@@ -29,7 +29,7 @@ const records = [
   ['Эндермен', 'slender', 'Ночь', '02-ender-pearl'],
   ['Скелет', 'skelet', 'Пустоши', '03-arrow'],
   ['Крипер', 'krip', 'Шахта', '04-tnt'],
-  ['Свинозомби', 'svin', 'Нижний мир', '05-spider'],
+  ['Свинозомби', 'svin', 'Нижний мир', '05-gold'],
   ['Паук', 'spidor', 'Пещеры', '06-cobweb'],
   ['Гаст', 'gast', 'Лава', '07-fireball'],
   ['Страж', 'strazh', 'Храм', '08-heart-of-sea'],
@@ -104,7 +104,7 @@ const specs = [
     'Поджигает цель. Огонь действует ещё 2 секунды.',
     'flame',
   ],
-  ['cryo', 'Криопушка', 8, 13, 0.31, 16, 1.65, 0.22, 'Четвёртый кристалл раскалывает лёд.', 'cryo'],
+  ['firework', 'Фейерверки', 8, 13, 0.31, 16, 1.65, 0.32, 'Разноцветные ракеты.', 'rocket'],
   [
     'sawlauncher',
     'Дискомёт',
@@ -117,7 +117,7 @@ const specs = [
     'Диск возвращается и задевает цель второй раз.',
     'disc',
   ],
-  ['tesla', 'Тесла', 11, 30, 0.47, 12, 1.55, 0.09, 'Каждый третий разряд задерживает атаку врага.', 'tesla'],
+  ['tesla', 'Тесла', 11, 6, 0.10, 50, 1.85, 0.10, 'Непрерывная электрическая дуга.', 'tesla'],
   [
     'minigun',
     'Миниган',
@@ -133,10 +133,15 @@ const specs = [
   ['tank', 'Танк', 16, 141, 1.92, 3, 3.04, 0.26, 'Прочный корпус вдвое снижает входящий урон.', 'shell'],
   ['sonic', 'Ритм-пушка', 18, 15, 0.26, 32, 1.75, 0.2, 'Каждый четвёртый импульс втрое сильнее.', 'sonic'],
   ['railgun', 'Рельсотрон', 20, 160, 1.89, 3, 2.5, 0.07, 'Двойной урон при срыве атаки.', 'rail'],
+  ['bottles','Бутылки',10,35,.65,6,1.6,.38,'Стекло разлетается при ударе.','grenade'],
+  ['rpg','РПГ',13,100,1.2,3,2.1,.38,'Взрыв ракеты.','rocket'],
+  ['acid','Кислотная пушка',14,22,.35,18,1.9,.35,'Облако наносит дополнительный урон.','acid'],
+  ['portal','Портальная граната',15,85,1.1,4,2.1,.48,'Портал наносит повторный урон.','grenade'],
+  ['airstrike','Авианалёт',17,150,1.8,3,2.8,.65,'Бомбы падают сверху.','shell'],
   ['thunder', 'Молот грома', 23, 112, 1.32, 5, 2.1, 0.31, 'Сотрясение задерживает ответный удар.', 'hammer'],
 ];
 const budget = (i) => Math.round(20 * 1.41 ** Math.min(24, i));
-const WEAPONS = specs.map(
+const WEAPONS = specs.sort((a,b)=>a[2]-b[2]).map(
   ([id, name, level, damage, interval, magazine, reload, flight, desc, type], i) => ({
     id,
     name,
@@ -148,7 +153,7 @@ const WEAPONS = specs.map(
     flight,
     desc,
 
-    kind: ['shell', 'grenade'].includes(type) ? type : undefined,
+    kind: ['shell', 'grenade','rocket'].includes(type) ? type : undefined,
     visual: type,
     pellets: id === 'shotgun' ? 7 : 1,
     color:
@@ -157,14 +162,15 @@ const WEAPONS = specs.map(
       ] || '#ffda7c',
   }),
 );
+const NUKE = {id:'nuke', name:'Ядерная бомба', level:26, damage:1, interval:1, magazine:0, reload:0, flight:0, pellets:1, visual:'nuke'};
 const weaponById = (id, power = 0) => {
-  const w = WEAPONS.find((w) => w.id === id);
+  const w = id === 'nuke' ? NUKE : WEAPONS.find((w) => w.id === id);
   if (!w || !power || !w.magazine) return w;
   return {...w, magazine: w.magazine + Math.floor(w.magazine * 0.08 * Math.min(power, 12)),
     reload: w.reload * Math.max(0.5, 0.985 ** power)};
 };
 
-return {budget,WEAPONS,weaponById};})();
+return {budget,WEAPONS,weaponById,NUKE};})();
 const m2=(()=>{
 const { asset }=m3;
 const { MONSTERS }=m4;
@@ -178,6 +184,7 @@ const MANIFEST = Object.freeze(
       { url: `assets/special/minigun-frame-${i + 1}.webp` },
     ]),
     ...[
+      'nuke',
       'flamethrower',
       'minigun',
       'minigun-projectile',
@@ -186,7 +193,12 @@ const MANIFEST = Object.freeze(
       'sawlauncher-projectile',
       'tesla',
       'tesla-projectile',
-      'cryo',
+      'firework', 'firework-projectile',
+      'bottles', 'bottles-projectile',
+      'rpg', 'rpg-projectile',
+      'portal', 'portal-projectile',
+      'acid', 'acid-projectile',
+      'airstrike', 'airstrike-projectile',
       'railgun',
       'sonic',
       'thunder',
@@ -291,6 +303,8 @@ class AssetLoader {
   }
   loadWeapon(id) {
     if (id === 'tap') return this.load('diamond-sword');
+    if (id === 'nuke') return this.load('nuke');
+    if (['firework', 'bottles', 'rpg', 'portal', 'acid', 'airstrike'].includes(id)) return Promise.all([this.load(id),this.load(id+'-projectile')]);
     if (
       ['flamethrower', 'minigun', 'sawlauncher', 'tesla', 'cryo', 'railgun', 'sonic', 'thunder'].includes(id)
     )
@@ -327,6 +341,20 @@ const { monsterAt }=m4;
 
 const samples = {
   alert: 'alert.mp3',
+  menuClick: 'minecraft-click.mp3',
+  nuke: 'tank-boom.mp3',
+  firework: 'smash-firework.mp3',
+  fireworkBoom: 'smash-fireworkBoom.mp3',
+  bottles: 'smash-bottles.mp3',
+  bottlesBoom: 'smash-bottlesBoom.mp3',
+  rpg: 'smash-rpg.mp3',
+  rpgBoom: 'smash-rpgBoom.mp3',
+  portal: 'smash-portal.webm',
+  portalBoom: 'smash-portalBoom.webm',
+  acid: 'smash-acid.mp3',
+  acidBoom: 'smash-acidBoom.mp3',
+  airstrike: 'smash-airstrike.mp3',
+  airstrikeBoom: 'smash-airstrikeBoom.mp3',
   tap: 'hit.webm',
   pistol: 'pistol_shot.mp3',
   rifle: 'rifle_shot.mp3',
@@ -336,7 +364,6 @@ const samples = {
   grenadeBoom: 'grenade-boom.webm',
   cryo: 'frost.webm',
   shatter: 'shatter.mp3',
-  fireworkBoom: 'firework-boom.webm',
   tank: 'tank-shot.mp3',
   tankBoom: 'tank-boom.mp3',
   sonic: 'sonic-shot.webm',
@@ -376,7 +403,7 @@ class AudioBus {
       this.mix.release.value = 0.14;
       this.mix.connect(ctx.destination);
       if (this.death) this.load(this.death);
-      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload']) this.load(id);
+      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload', 'menuClick']) this.load(id);
     } catch {}
   }
   unlock() {
@@ -455,12 +482,13 @@ class AudioBus {
     this.sequence++;
     for (const n of this.nodes) if (n.loop) this.finish(n, 0.066);
   }
-  stop() {
+  stop(keepUI = false) {
+    this.keepUI = keepUI;
     this.warning(null);
     this.epoch++;
     this.sequence++;
     this.last = {};
-    for (const n of this.nodes) this.finish(n, 0.014);
+    for (const n of this.nodes) if (!keepUI || !['menuClick','buy'].includes(n.key)) this.finish(n, 0.014);
   }
   defeat() {
     this.warning(null);
@@ -477,7 +505,7 @@ class AudioBus {
   }
   play(id, volume = 0.35, loop = false) {
     if (!this.enabled || !this.ctx || !id) return;
-    if (id === 'tesla') return this.pulse('tesla', 0.082);
+    if (id === 'tesla') return this.pulse('tesla', 0.045);
     const ctx = this.ctx,
       t = ctx.currentTime;
     if (loop && Array.from(this.nodes).some((n) => n.key === id && n.loop && !n.ending)) return;
@@ -488,7 +516,7 @@ class AudioBus {
     const epoch = this.epoch,
       seq = this.sequence;
     this.load(id).then((buffer) => {
-      if (epoch !== this.epoch || !this.enabled || (loop && seq !== this.sequence)) return;
+      if ((epoch !== this.epoch && !(['menuClick','buy'].includes(id) && this.keepUI)) || !this.enabled || (loop && seq !== this.sequence)) return;
       if (!loop && !isVoice(id) && id !== 'burst' && ctx.currentTime - t > 0.25) return;
       if (buffer) this.start(id, buffer, volume, loop);
       else this.pulse('fallback', 0.08);
@@ -635,13 +663,16 @@ function today(s, date = day()) {
     ['Сорви 30 атак', e.interrupts, 30], ['Сорви 50 атак', e.interrupts, 50],
     ['Используй 5 оружий', d.used.length, 5], ['Используй 10 оружий', d.used.length, 10],
     ['Заходи 7 дней подряд', e.streak, 7], ['Попади в топ-10 рейтинга', Number(e.ranked), 1],
+    ['Победи 1 моба', d.kills, 1], ['Победи 10 мобов', d.kills, 10], ['Победи 25 мобов', d.kills, 25],
+    ['Сорви 5 атак', e.interrupts, 5], ['Сорви 10 атак', e.interrupts, 10], ['Сорви 75 атак', e.interrupts, 75],
+    ['Используй 2 оружия', d.used.length, 2],
   ].map(([name, value, goal], i) => ({
     name,
     value: Math.min(value, goal),
     goal,
     ready: value >= goal,
     got: i === 11 ? e.streakClaim : i === 12 ? e.rankClaim : !!((i < 4 ? d.claimed : e.claimed) & (1 << i)),
-    amount: i < 4 ? prize(s) * (i ? 2 : 1) : Math.min(prize(s), 1500) * (i === 11 ? 4 : 1),
+    amount: i < 4 ? prize(s) * (i ? 2 : 1) : Math.max(1, Math.round(Math.min(prize(s), 1500) * (i === 11 ? 4 : i >= 13 ? [0.2,0.6,1,0.3,0.5,1,0.2][i-13] : 1))),
   }));
 }
 function claim(s, i, date) {
@@ -652,10 +683,13 @@ function claim(s, i, date) {
   else if (i === 12) s.extra.rankClaim = true;
   else s.extra.claimed |= 1 << i;
   s.coins += q.amount;
+  unlock(s);
   return q.amount;
 }
 function unlock(s) {
   for (const w of WEAPONS) if (w.level <= s.kills + 1 && !s.owned.includes(w.id)) s.owned.push(w.id);
+  if (mastered(s) && !s.owned.includes('nuke')) s.owned.push('nuke');
+  if (!mastered(s)) { s.owned = s.owned.filter(id=>id !== 'nuke'); if(s.equipped==='nuke') s.equipped='tap'; }
   return s;
 }
 function equip(s, id) {
@@ -677,15 +711,15 @@ function hit(s, amount, id, weak) {
     before = payout(s.kills, s.hp);
   s.hp -= dealt;
   const dead = s.hp === 0;
-  const gain = (dead ? pot(s.kills) : payout(s.kills, s.hp)) - before;
+  const gain = s.practice ? 0 : (dead ? pot(s.kills) : payout(s.kills, s.hp)) - before;
   s.coins += gain;
   s.remainder = dead ? 0 : Math.max(-0.5, effective - dealt);
 
-  if (!s.daily.used.includes(id)) s.daily.used.push(id);
+  if (!s.practice && !s.daily.used.includes(id)) s.daily.used.push(id);
   if (dead) {
-    s.daily.kills++;
+    if (!s.practice) s.daily.kills++;
     s.kills++;
-    unlock(s);
+    if (!s.practice) unlock(s);
     s.hp = maxHP(s.kills);
     s.hero = 100;
   }
@@ -706,7 +740,8 @@ function valid(s) {
     s.hero < 1
   )
     return null;
-  const migrate = (id) => (id === 'rpg' || id === 'firework' ? 'cryo' : id);
+  const migrate = (id) => id === 'cryo' ? 'firework' : id;
+  if(Array.isArray(s.owned)&&Array.isArray(s.daily?.used)) s={...s,owned:[...new Set(s.owned.map(migrate))],equipped:migrate(s.equipped),daily:{...s.daily,used:[...new Set(s.daily.used.map(migrate))]}};
   if (s.v < 5 && Array.isArray(s.owned) && Array.isArray(s.daily?.used)) {
     s = {
       ...s,
@@ -766,14 +801,14 @@ function progress(s) {
   };
 }
 function mastered(s) {
-  return !!s.masterPractice || (s.kills >= 25 && s.milestones === 15 && s.owned.length >= WEAPONS.length);
+  return !!s.masterPractice || (s.kills >= 25 && s.milestones === 15 && WEAPONS.every(w=>s.owned.includes(w.id)));
 }
 
 return {day,fresh,today,claim,unlock,equip,upgrade,hit,valid,progress,mastered};})();
 const m7=(()=>{
 const { fresh, valid }=m8;
 const { maxHP, cap, pot }=m9;
-const { WEAPONS, weaponById }=m5;
+const { WEAPONS, weaponById, NUKE }=m5;
 const { MONSTERS }=m4;
 const oldMax = [
   10, 100, 1000, 1e4, 1e5, 1e6, 1e7, 2e7, 3e7, 5e7, 1e8, 25e7, 1e9, 18e8, 27e8, 4e9, 58e8, 85e8, 12e9, 19e9,
@@ -1367,6 +1402,14 @@ const { monsterAt }=m4;
 const { closestRectDistance }=m13;
 const clamp = (v, l, h) => Math.max(l, Math.min(h, v));
 const FLIGHT_SECONDS = 2.143125;
+const straightShot = id => ['rifle','pistol','minigun','shotgun','awp','railgun'].includes(id);
+function extendShot(o, target, r) {
+  const dx=target.x-o.x, dy=target.y-o.y, length=Math.hypot(dx,dy);
+  if(length<.001) return {x:target.x,y:target.y,ratio:1};
+  const edges=[dx>0?(r.width+40-o.x)/dx:dx<0?(-40-o.x)/dx:Infinity,dy>0?(r.height+40-o.y)/dy:dy<0?(-40-o.y)/dy:Infinity];
+  const ratio=Math.max(1,Math.min(...edges));
+  return {x:o.x+dx*ratio,y:o.y+dy*ratio,ratio};
+}
 class WeaponSystem {
   constructor(renderer, audio, onKill) {
     Object.assign(this, { r: renderer, audio, onKill, slots: {}, aim: null, held: false });
@@ -1414,7 +1457,7 @@ class WeaponSystem {
     this.audio.stopLoops();
   }
   aimAllowed(p) {
-    if (this.s.equipped === 'tap') return true;
+    if (['tap','nuke'].includes(this.s.equipped)) return true;
     const o = this.r.muzzlePoint(this.s.equipped, this.r.center);
     if (this.r.view?.portrait) return p.y < o.y || p.x > o.x;
     return p.x > o.x + 12 && Math.abs(p.y-o.y) <= (p.x-o.x)*2.75;
@@ -1596,19 +1639,14 @@ class WeaponSystem {
       b.vy = b.y - b.prevY;
       if (b.kind === 'rocket' && Math.floor(b.age * 34) !== Math.floor((b.age - dt) * 34))
         this.r.physics.trail(b.x, b.y);
-      if (!b.back && ['rifle','pistol','minigun','shotgun','awp','railgun'].includes(b.id)) {
+      if (!b.back && straightShot(b.id)) {
         const n = Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)/3));
         for (let j=1;j<=n;j++) {
           const x=b.prevX+b.vx*j/n, y=b.prevY+b.vy*j/n;
-          if (this.r.opaqueAt(x,y)) {
-            // A marked point behind the front silhouette remains targetable when aimed directly.
-            const target = this.rings.find(q=>Math.hypot(b.tx-q.x,b.ty-q.y)<=q.r+3);
-            if (target) { if(t<1) break; b.x=b.tx; b.y=b.ty; b.age=b.duration; b.collided=true; this.land(b); break; }
+          if (this.r.opaqueAt(x,y) || this.rings.some(q=>Math.hypot(x-q.x,y-q.y)<=q.r+3)) {
             b.x=x; b.y=y; b.age=b.duration; b.collided=true; this.land(b); break;
           }
         }
-        if (b.age>=b.duration && t<1) continue;
-        if (t>=1 && !b.collided) { b.age=b.duration; if(this.r.opaqueAt(b.x,b.y)||this.rings.some(q=>Math.hypot(b.x-q.x,b.y-q.y)<=q.r+3)) this.land(b); }
       } else if (t >= 1) this.land(b);
     }
     this.bullets = this.bullets.filter((b) => b.age < b.duration);
@@ -1633,6 +1671,13 @@ class WeaponSystem {
     if (!this.aimAllowed(p)) return;
     a.cd = w.interval + Math.min(0, a.cd) + (id === 'minigun' ? 0.092 * (1 - this.spin) : 0);
     a.count++;
+    if (id === 'nuke') {
+      if (!mastered(this.s)) return;
+      this.audio.play('nuke', .65);
+      this.release();
+      this.apply(id, this.s.hp, r.center.x, r.center.y, false, Math.min(r.width,r.height)*.48);
+      return;
+    }
     if (!this.s.practice && !this.s.daily.used.includes(id)) this.s.daily.used.push(id);
     this.global = 0.033;
     this.kick = 1;
@@ -1673,10 +1718,16 @@ class WeaponSystem {
         ty,
         age: 0,
         duration: w.flight + i * 0.006,
-        arc: id === 'grenade' ? r.height * 0.22 : 0,
+        arc: ['grenade','bottles','portal'].includes(id) ? r.height * .22 : 0,
         power,
         count: a.count,
       };
+      if(straightShot(id)) {
+        const end=extendShot(o,{x:tx,y:ty},r);
+        proj.tx=end.x; proj.ty=end.y;
+        proj.duration=Math.hypot(end.x-o.x,end.y-o.y)/Math.max(1,r.width*.65)*(w.flight+i*.006);
+      }
+      if(id==='airstrike'){proj.x=proj.ox=tx;proj.y=proj.oy=-60;}
       if (id === 'tap') this.land({ ...proj, x: tx, y: ty });
       else this.bullets.push(proj);
     }
@@ -1719,6 +1770,8 @@ class WeaponSystem {
       this.s.hero = Math.min(100, this.s.hero + 5);
     }
     if (id === 'flamethrower') this.burn = 2;
+    if(['acid','portal','airstrike'].includes(id)) for(let j=1;j<=3;j++) this.echoes.push({id,power:power*.18,x,y,wait:j*.35});
+    if(['firework','acid','portal','bottles'].includes(id)) r.specialImpact(id,x,y);
     if (id === 'thunder' || (id === 'tesla' && b.count % 3 === 0)) {
       // Delays affect the next windup. An ongoing audio cue always plays once.
       if (this.incoming) this.delay = Math.min(1.2, this.delay + 0.4);
@@ -1948,13 +2001,20 @@ function arrange(view, stage, ratio, time) {
 // Values are screen-space sprite dimensions at the design resolution and
 // normalized effect origins within each texture (including transparent margins).
 const specs = {
+  nuke: ['nuke', 160, .5, .5],
   tap: ['diamond-sword', 91, 0.51, 0.04],
   pistol: ['pistol-frame-0', 153, 0.975, 0.238],
   rifle: ['rifle-frame-0', 407, 0.77734, 0.44688],
   shotgun: ['shotgun-frame-0', 268, 0.947, 0.32],
   awp: ['awp-frame-0', 300, 0.928, 0.423],
   grenade: ['grenade', 110, 0.52, 0.45],
-  cryo: ['cryo', 210, 0.962, 0.5],
+  firework: ['firework', 210, .94, .45],
+  bottles: ['bottles', 210, .94, .45],
+  rpg: ['rpg', 210, .94, .45],
+  portal: ['portal', 210, .94, .45],
+  acid: ['acid', 210, .94, .45],
+  airstrike: ['airstrike', 210, .94, .45],
+
   tank: ['tank', 290, 0.991, 0.328],
   flamethrower: ['flamethrower', 231, 0.988, 0.463],
   minigun: ['minigun', 252, 0.993, 0.428],
@@ -2010,7 +2070,7 @@ function poseFor(renderer, id, aim) {
     hi = -Infinity,
     top = Infinity,
     bottom = -Infinity;
-  const hull = contours[key];
+  const hull = contours[key] || [0,0,1,0,1,1,0,1];
   for (let i = 0; i < hull.length; i += 2) {
     const u = hull[i],
       v = hull[i + 1] * aspect;
@@ -2023,11 +2083,11 @@ function poseFor(renderer, id, aim) {
   }
   const width = Math.max(1, Math.min(base * s, (end - left) / (hi - lo), maxHeight / (bottom - top)));
   const height = width * aspect;
-  const desired = anchor - ((hi - lo) * width) / 2 + (id === 'tank' ? 82 * s : 0) - kick * 4 * s;
+  const desired = anchor - ((hi - lo) * width) / 2 + (id === 'tank' ? 82 * s : 0) - kick * (id==='tank'?18:4) * s;
   const x = Math.min(end - (hi - lo) * width, Math.max(left, desired));
   const y = ammo.top - Math.max(0.7, s);
   const ox = x - lo * width,
-    oy = y - bottom * width;
+    oy = y - bottom * width + (id==='tank'?Math.sin(renderer.time*48)*.8*s:0);
   const point = (u, v) => ({
     x: ox + width * u * cos - height * v * sin,
     y: oy + width * u * sin + height * v * cos,
@@ -2164,7 +2224,7 @@ class SceneRenderer {
     });
   }
   specialImpact(id, x, y, bullet = null) {
-    if (id !== 'firework') return; // Mob-colored debris is emitted by physics.hit.
+    if (!['firework','sonic','acid','portal','bottles'].includes(id)) return; // Mob-colored debris is emitted by physics.hit.
     const particles =
       id === 'firework'
         ? 34
@@ -2180,7 +2240,7 @@ class SceneRenderer {
                   ? 10
                   : 8;
     const colors =
-      id === 'firework'
+      ['firework','sonic'].includes(id)
         ? ['#ffbb31', '#fa66d5', '#43eefa', '#7dff6f']
         : id === 'cryo' || id === 'tesla' || id === 'railgun'
           ? ['#b8efff', '#3be9ff', '#ffffff']
@@ -2188,7 +2248,7 @@ class SceneRenderer {
             ? ['#fff1a1', '#99d6ff']
             : id === 'sonic'
               ? ['#ae8dff', '#fc9dff']
-              : ['#eeeeee', '#bcbcc1'];
+              : id==='acid'?['#55bd27','#a4ed45']:id==='portal'?['#b755ff','#5824af']:['#eeeeee', '#bcbcc1'];
     for (let i = 0; i < particles; i++) {
       const angle = (Math.PI * 2 * i) / particles + (Math.random() - 0.5) * 0.5,
         speed = 40 + Math.random() * 135;
@@ -2441,8 +2501,7 @@ class SceneRenderer {
       c.shadowBlur = p.id === 'firework' ? 10 : 5;
       c.shadowColor = p.color;
       c.beginPath();
-      c.arc(p.x, p.y, p.r, 0, TAU);
-      c.fill();
+      if(p.id==='sonic'){c.font=`bold ${Math.round(p.r*5)}px monospace`;c.fillText('♫',p.x,p.y);}else {c.arc(p.x, p.y, p.id==='acid'?p.r*4:p.r, 0, TAU);c.fill();}
     }
     c.restore();
     c.save();
@@ -2522,6 +2581,7 @@ class SceneRenderer {
     }
     c.save();
     c.lineCap = 'round';
+    if(id==='tesla' && sys.held && !sys.slot().loading && !sys.stun && !sys.locked && sys.aim && sys.aimAllowed(sys.aim)){const o=this.muzzlePoint(id,sys.aim),p=sys.aim;for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#37bfff','#b9faff','#ffffff'][j];c.lineWidth=5-j*1.6;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){let t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+(i===16?0:Math.sin(i*9+this.time*80+j)*12));}c.stroke();}}
     for (const b of sys.bullets) {
       if (b.kind === 'bullet') {
         if (b.id === 'flamethrower') {
@@ -2637,9 +2697,7 @@ class SceneRenderer {
           c.stroke();
           if (b.id === 'sonic') {
             c.beginPath();
-            c.strokeStyle = '#d7a9ff';
-            c.arc(0, 0, Math.max(7, 10 + b.age * 24), 0, TAU);
-            c.stroke();
+            for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#ff56ab','#66eaff','#ffdf46'][j];c.arc(-j*12,0,18+j*9,-.85,.85);c.stroke();}
           }
         } else if (im) {
           const iw = b.id === 'sawlauncher' ? 37 : b.id === 'awp' ? 24 : b.id === 'shotgun' ? 14 : 16,
@@ -2656,7 +2714,7 @@ class SceneRenderer {
         }
         c.restore();
       } else {
-        const key = b.kind === 'grenade' ? 'grenade' : 'tank-shell',
+        const key = ['bottles','portal','rpg','firework','airstrike'].includes(b.id) ? b.id+'-projectile' : b.kind === 'grenade' ? 'grenade' : 'tank-shell',
           im = this.assets.get(key);
         const sz = b.kind === 'grenade' ? 58 * this.view.scale : 27;
         c.save();
@@ -2800,7 +2858,7 @@ function trim(n) {
 return {SceneRenderer,formatShort};})();
 const m18=(()=>{
 const { asset }=m3;
-const { WEAPONS, weaponById }=m5;
+const { WEAPONS, weaponById, NUKE }=m5;
 const { monsterAt, MONSTERS }=m4;
 const { minerAtStage }=m10;
 const { today, day, progress, mastered }=m8;
@@ -2856,7 +2914,7 @@ class UI {
       const d = $('dock'),
         x = d.scrollLeft,
         y = d.scrollTop;
-      d.innerHTML = WEAPONS.map((g) => {
+      d.innerHTML = [...WEAPONS, ...(s.owned.includes('nuke')?[NUKE]:[])].map((g) => {
         const yes = s.owned.includes(g.id),
           locked = !yes;
         return (
@@ -2878,7 +2936,6 @@ class UI {
     }
     put('cash', main.coins <= 9999999 ? fmt(main.coins) : short(main.coins));
     put('wallet', main.coins > 9999999 ? short(main.coins) : fmt(main.coins));
-    $('mute').classList.toggle('off', !main.sound);
     $('quests').classList.toggle(
       'ready',
       today(main, day(net.now())).some((t) => t.ready && !t.got),
@@ -2893,10 +2950,10 @@ class UI {
     put('h2', hpText);
     $('h2').classList.toggle('long', hpText.length > 15);
     $('ammo').disabled = !w.magazine || a.ammo === w.magazine || !!a.loading;
-    put('load', a.loading ? a.loading.toFixed(1) + ' с' : w.magazine ? a.ammo + ' / ' + w.magazine : 'Меч');
+    put('load', a.loading ? a.loading.toFixed(1) + ' с' : w.magazine ? a.ammo + ' / ' + w.magazine : w.id==='nuke'?'Бомба':'Меч');
     const n = damage(s, w.id),
       display = n < 10 ? String(Math.round(n * 10) / 10).replace('.', ',') : fmt(Math.round(n));
-    put('stat', (w.pellets > 1 ? w.pellets + ' × ' : '') + display + ' урона');
+    put('stat', w.id==='nuke'?'Мгновенная победа':(w.pellets > 1 ? w.pellets + ' × ' : '') + display + ' урона');
     $('stat').classList.toggle('long', $('stat').textContent.length > 11);
     $('stat').classList.toggle('dense', $('stat').textContent.length > 13);
     $('load').classList.toggle('long', $('load').textContent.length >= 8);
@@ -2949,18 +3006,18 @@ class UI {
     let html = '';
     if (tab === 'shop') {
       const full = s.power >= cap(s);
-      html = `<div class="boost"><b>Общая сила · ${s.power}</b><span>+10% урона · больше боезапас · быстрее перезарядка</span>
+      html = `<div class="boost"><b>Уровень: <strong class="power-level">${s.power}</strong></b><span>+10% урона · больше боезапас · быстрее перезарядка</span>
       <button data-action="up" class="gold" ${full || s.coins < price(s) ? 'disabled' : ''}>
       ${full ? (s.power === MAX_POWER ? 'Максимум' : 'После победы') : $('power').querySelector('svg').outerHTML + cash(price(s))}</button></div><div class="armory">`;
-      for (const w of WEAPONS) {
+      for (const w of [...WEAPONS, ...(s.owned.includes('nuke')?[NUKE]:[])]) {
         const owned = s.owned.includes(w.id),
           active = w.id === s.equipped,
           master = w.id === 'tank' && wasMaster;
         html += `<article id="card-${w.id}" class="tile ${master ? 'master' : ''} ${active ? 'using' : owned ? '' : 'later'}">
           <b>${master ? 'Салютный танк' : w.name}</b>
           <div class="art">${pic(w.id)}</div>
-          <small>${w.pellets > 1 ? '7 × ' : ''}${fmt(Math.round(damage(s, w.id) * 10) / 10)} урона</small>
-          <button data-equip="${w.id}" class="${active ? 'chosen' : owned ? 'gold' : 'closed'}" ${active || !owned ? 'disabled' : ''}>${active ? 'В руках' : owned ? 'Выбрать' : '<svg><use href="#lock"/></svg>Ур. ' + w.level}</button></article>`;
+          <small>${w.id==='nuke'?'Мгновенная победа':(w.pellets > 1 ? '7 × ' : '')+fmt(Math.round(damage(s,w.id)*10)/10)+' урона'}</small>
+          <button data-equip="${w.id}" class="${active ? 'chosen' : owned ? 'gold' : 'closed'}" ${active || !owned ? 'disabled' : ''}>${active ? 'ВЫБРАНО' : owned ? 'Выбрать' : '<svg><use href="#lock"/></svg>Ур. ' + w.level}</button></article>`;
       }
       html += '</div>';
     } else if (tab === 'book') {
@@ -2972,9 +3029,9 @@ class UI {
       ];
       html = `<div class="summary"><div><b>Пройдено ${p.percent}%</b><div class="bar"><i style="width:${p.percent}%"></i></div></div>
         <div class="steps">${stats.map(([label, n, max]) => `<span>${label}<b>${n} / ${max}</b></span>`).join('')}</div></div>
-        <div class="reward ${wasMaster ? 'won' : ''}">${pic('tank')}<div><b>${wasMaster ? 'Салютный танк открыт!' : 'За 100% — салютный танк'}</b>
-        <p>${wasMaster ? 'Каждое попадание даёт ещё три взрыва по 12% урона.' : 'Пройди 25 уровней, открой всё оружие и забери каждый из четырёх бонусов хотя бы раз.'}</p></div>
-        ${wasMaster ? '<button class="gold" data-equip="tank">Выбрать</button>' : ''}</div>
+        <div class="reward ${wasMaster ? 'won' : ''}">${pic('nuke')}<div><b>${wasMaster ? 'Ядерная бомба открыта!' : 'За 100% — ядерная бомба'}</b>
+        <p>${wasMaster ? 'Мгновенно побеждает противника. Салютный танк также сохранён.' : 'Пройди 25 уровней, открой всё оружие и забери каждый из четырёх бонусов хотя бы раз.'}</p></div>
+        ${wasMaster ? '<button class="gold" data-equip="nuke">Выбрать</button>' : ''}</div>
         <h2>Пройденные бои</h2><p>Нажми на побеждённого моба для тренировки без наград.</p><div class="book">`;
       for (const m of MONSTERS) {
         const open = m.stage < s.kills;
@@ -2992,15 +3049,15 @@ class UI {
       ];
       html =
         '<div class="row"><b>Бонусы дня</b><span>Обновление в 00:00 МСК</span></div><div class="tasks">' +
-        goals
+        [0,13,19,1,3,16,4,9,17,14,2,10,5,7,6,8,15,18,11,12]
           .map(
-            (q, i) =>
-              `<article class="tile ${q.ready && !q.got ? 'ready' : ''}"><b>${q.name}</b><div class="art">${icons[[0,1,2,3,1,1,1,2,2,3,3,0,0][i]]}</div>
-        <small>${q.value} / ${q.goal} ${s.milestones & (1 << i) ? ' · ✓' : ''}</small>
-        <button class="${q.got ? 'chosen' : q.ready ? 'gold' : 'closed'}" data-claim="${i}" ${q.got || !q.ready ? 'disabled' : ''}>${q.got ? 'Получено' : cash(q.amount)}</button></article>`,
+            i => { const q = goals[i]; return
+              `<article class="tile ${q.ready && !q.got ? 'ready' : ''}"><b>${q.name}</b><div class="art">${icons[[0,1,2,3,1,1,1,2,2,3,3,0,0,1,1,1,2,2,2,3][i]]}</div>
+        <small>${q.value} / ${q.goal}</small>
+        <button class="${q.got ? 'chosen' : q.ready ? 'gold' : 'closed'}" data-claim="${i}" ${q.got || !q.ready ? 'disabled' : ''}>${q.got ? 'Получено' : cash(q.amount)}</button></article>`; },
           )
           .join('') +
-        '</div><p class="footnote">Первые четыре бонуса учитываются в общем прогрессе. Серия входов: 7 дней подряд. Награда за рейтинг — один раз.</p>';
+        '</div><p class="footnote">Подарок дня, 3 победы, 20 сорванных атак и 3 вида оружия учитываются в общем прогрессе. Серия входов: 7 дней подряд. Награда за рейтинг — один раз.</p>';
     } else if (tab === 'rating') {
       html = `<div class="row"><b>Твои очки</b><b>${fmt(score(s))}</b></div>
         <p>Победа приносит 100 очков, босс даёт ещё 250. За полный круг — 4 000 очков.</p>
@@ -3059,7 +3116,7 @@ class UI {
     } else if (tab === 'win') {
       html =
         '<div class="center"><h2>Все 25 уровней пройдены</h2><p>' +
-        (wasMaster ? 'Салютный танк открыт! ' : '') +
+        (wasMaster ? 'Ядерная бомба открыта! ' : '') +
         'Твой рейтинг — ' +
         fmt(score(s)) +
         '. Оружие и общая сила сохраняются. В новом круге у мобов больше здоровья.</p><button class="gold play" data-action="resume">Начать круг ' +
@@ -3156,23 +3213,24 @@ class YandexServices {
   }
   gameplay(on) {
     if (this.playing === on) return;
-    this.playing = on;
+    if (!this.sdk) return;
     try {
-      this.sdk?.features?.GameplayAPI?.[on ? 'start' : 'stop']();
+      this.sdk.features?.GameplayAPI?.[on ? 'start' : 'stop']();
+      this.playing = on;
     } catch {}
   }
   push(data) {
     return this.player.setData({ [cloudKey]: data }, true);
   }
   async submitWeekly(s) {
-    if (!this.cloud || !this.auth || !this.sdk?.leaderboards || !s.extra) return;
+    if (!this.auth || !this.sdk?.leaderboards || !s.extra) return;
     const value = Math.max(0, score(s) - s.extra.weekBase), key = s.extra.week + ':' + value;
     if (this.weekPosted === key || this.weekSending) return;
     this.weekSending = true;
-    try { if (await this.sdk.isAvailableMethod('leaderboards.setScore')) { await limit(this.sdk.leaderboards.setScore('mvm_weekly', value)); this.weekPosted = key; } } catch {} finally { this.weekSending = false; }
+    try { if (await this.sdk.isAvailableMethod('leaderboards.setScore')) { await limit(this.sdk.leaderboards.setScore('mvm_weekly', value)); this.weekPosted = key; if(this.readCache) delete this.readCache.weekly; } } catch {} finally { this.weekSending = false; }
   }
   submit(points) {
-    if (!this.cloud || !this.auth || !this.sdk?.leaderboards || points <= this.posted) return;
+    if (!this.auth || !this.sdk?.leaderboards || points <= this.posted) return;
     this.pending = Math.max(this.pending, points);
     if (this.sending) return;
     this.sending = true;
@@ -3183,7 +3241,7 @@ class YandexServices {
           if (await this.sdk.isAvailableMethod('leaderboards.setScore')) {
             await this.sdk.leaderboards.setScore(board, value);
             this.posted = value;
-            this.cache = null;
+            this.readCache = {};
           }
         } catch {}
         this.sending = false;
@@ -3212,7 +3270,7 @@ class YandexServices {
     }
   }
   async store(s, save) {
-    if (!this.cloud || !this.auth) return;
+    if (!this.cloud || !this.auth || !this.sdk?.getPayments) return;
     try {
       this.pay = await limit(this.sdk.getPayments({ signed: false }));
       const pending = await limit(this.pay.getPurchases());
@@ -3250,6 +3308,14 @@ class YandexServices {
     } finally {
       this.busy = false;
     }
+  }
+  commercial(close) {
+    let done=false;
+    const finish=()=>{if(!done){done=true;close();}};
+    try {
+      if(!this.sdk?.adv?.showFullscreenAdv) return finish();
+      this.sdk.adv.showFullscreenAdv({callbacks:{onClose:finish,onError:finish,onOffline:finish}});
+    } catch { finish(); }
   }
   reward(award, close) {
     let done = false,
@@ -3290,7 +3356,7 @@ const { stageOf, maxHP, score, prize }=m9;
 const { monsterAt }=m4;
 const { minerAtStage }=m10;
 const { WeaponSystem }=m11;
-const { WEAPONS, weaponById }=m5;
+const { WEAPONS, weaponById, NUKE }=m5;
 const { SceneRenderer }=m14;
 const { UI, $ }=m18;
 const { YandexServices }=m19;
@@ -3317,7 +3383,7 @@ function pause() {
   if (paused) {
     pointers.clear();
     sys.release();
-    audio.stop();
+    audio.stop(!!ui.tab && !g.busy && !net.paused && !blurred && !document.hidden);
     if (g.main) save.write(g.main);
   }
   g.paused = paused;
@@ -3389,6 +3455,10 @@ async function advance() {
   }
   if (practice) ui.open('book');
   else if (!g.stage) ui.open('win');
+  else if (net.sdk?.adv?.showFullscreenAdv && g.s.kills % 5 === 0 && Date.now()-(g.lastAd || g.startedAt || Date.now())>=180000) {
+    g.busy=true; pause(); g.lastAd=Date.now();
+    net.commercial(()=>{g.busy=false; pause();});
+  }
 }
 async function switchMode(i) {
   if (g.busy || sys.locked || i >= Math.min(g.main.kills, 25)) return;
@@ -3537,6 +3607,8 @@ function wire() {
     if (e.target === $('shade')) return ui.close();
     if (!b || b.disabled || (ui.tab && !$('shade').contains(b))) return;
     const { tab, equip: id, claim: index, action, practice, pay } = b.dataset;
+    audio.unlock();
+    if (index === undefined && b.id !== 'power' && action !== 'up' && b.id !== 'ammo') audio.play('menuClick', .45);
     if (b.dataset.rating) { ui.weekly = b.dataset.rating === "week"; return ui.open("rating"); }
     if (tab) return ui.open(b.matches('.top .money') && net.catalog.length ? 'store' : tab);
     if (id) return choose(id);
@@ -3549,14 +3621,6 @@ function wire() {
       if (!sys.locked) sys.reload();
       return;
     }
-    if (b.id === 'mute') {
-      audio.enabled = g.main.sound = !g.main.sound;
-      if (!audio.enabled) audio.stop();
-      else audio.unlock();
-      persist(false);
-      ui.draw();
-      return;
-    }
     if (index !== undefined) {
       const wasMaster = mastered(g.main);
       const amount = claim(g.main, +index, day(net.now()));
@@ -3564,7 +3628,7 @@ function wire() {
         audio.play('buy');
         persist();
         ui.open('quests');
-        ui.toast(!wasMaster && mastered(g.main) ? 'Открыт салютный танк!' : '+' + amount + ' мон.');
+        ui.toast(!wasMaster && mastered(g.main) ? 'Открыта ядерная бомба!' : '+' + amount + ' мон.');
       }
       return;
     }
@@ -3631,7 +3695,7 @@ async function boot() {
   await net.init(pause);
   $('splash').querySelector('span').textContent = 'Загружаем сохранение…';
   g.s = g.main = await save.load();
-  audio.enabled = g.main.sound;
+  audio.enabled = g.main.sound = true;
   $('splash').querySelector('span').textContent = 'Загружаем сцену…';
 
   today(g.main, day(net.now()));
@@ -3642,6 +3706,7 @@ async function boot() {
   $('splash').hidden = true;
   net.ready();
   g.started = true;
+  g.startedAt = Date.now();
   setTimeout(() => {
     assets.prefetch(monsterAt((g.stage + 1) % 25));
     audio.prepare();
