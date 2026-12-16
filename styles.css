@@ -2113,3 +2113,18 @@ button.selected:not(:disabled),
   color: #fff;
   text-shadow: 0 1px 2px #67300c, 0 2px 0 #85451b;
 }
+
+/* 3.5.16: distribute donation rows across available panel height without stretching cards. */
+#panel[data-page="store"] #content {
+  display: flex;
+  flex-direction: column;
+}
+#panel[data-page="store"] .donation-grid {
+  flex: 1 0 auto;
+  align-content: space-evenly;
+  padding-block: 8px;
+  box-sizing: border-box;
+}
+#panel[data-page="store"] #content > .row {
+  flex: 0 0 auto;
+}

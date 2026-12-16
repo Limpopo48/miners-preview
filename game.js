@@ -1,7 +1,7 @@
 (()=>{
-// Temporary local QA access; disable before public release.
+// Temporary TEST access on all hosts; disable before public release.
 const MAGNET_QA_ENABLED = true;
-const magnetQA = MAGNET_QA_ENABLED && ['localhost','127.0.0.1','[::1]'].includes(location.hostname) && new URLSearchParams(location.search).get('testMagnet') === '1';
+const magnetQA = MAGNET_QA_ENABLED;
 const m1=(()=>{
 // Original animation 76, atlas coordinates in playback order.
 const BURST = [
@@ -142,7 +142,7 @@ const specs = [
   ],
   ['tank', 'Танк', 16, 141, 1.92, 3, 3.04, 0.26, 'Прочный корпус вдвое снижает входящий урон.', 'shell'],
   ['sonic', 'Ритм-пушка', 18, 15, 0.26, 32, 1.75, 0.2, 'Каждый четвёртый импульс втрое сильнее.', 'sonic'],
-  ['railgun', 'Рельсотрон', 20, 160, 1.89, 3, 2.5, 0.07, 'Непрерывный луч усиливается при контакте с целью.', 'rail'],
+  ['railgun', 'Рельсотрон', 20, 160, 1.89, 100, 2.5, 0.07, 'Непрерывный луч усиливается при контакте с целью.', 'rail'],
   ['bottles','Бутылки',10,35,.65,6,1.6,.38,'Стекло разлетается при ударе.','grenade'],
   ['rpg','РПГ',13,100,1.2,3,2.1,.38,'Взрыв ракеты.','rocket'],
   ['acid','Кислотная пушка',14,22,.35,18,1.9,.35,'Облако наносит дополнительный урон.','acid'],
@@ -177,7 +177,7 @@ const MAGNET = {id:'magnet',name:'Магнитная пушка',level:0,damage:
 const weaponById = (id, power = 0) => {
   const w = id === 'nuke' ? NUKE : id === 'magnet' ? MAGNET : WEAPONS.find((w) => w.id === id);
   if (!w || !power || !w.magazine) return w;
-  return {...w, magazine: w.magazine + Math.floor(w.magazine * 0.08 * Math.min(power, 12)),
+  return {...w, magazine: id === 'railgun' ? 100 : w.magazine + Math.floor(w.magazine * 0.08 * Math.min(power, 12)),
     reload: w.reload * Math.max(0.5, 0.985 ** power),
     interval: w.interval / (1 + Math.min(.5, .007 * power))};
 };
@@ -355,12 +355,15 @@ const { monsterAt }=m4;
 const samples = {
   alert: 'alert.mp3',
   menuClick: 'minecraft-click.mp3',
+  weaponPickup: 'weapon-pickup.mp3',
   nuke: 'smash-nuke_plane.mp3',
   nukeBoom: 'smash-nuke_explosion.mp3',
   firework: 'smash-firework.mp3',
   fireworkBoom: 'smash-fireworkBoom.mp3',
   bottles: 'smash-bottles.mp3',
-  bottlesBoom: 'smash-bottlesBoom.mp3',
+  bottlesBoom: 'glass_break_1.mp3',
+  bottlesBoom2: 'glass_break_2.mp3',
+  bottlesBoom3: 'glass_break_3.mp3',
   rpg: 'smash-rpg.mp3',
   rpgBoom: 'smash-rpgBoom.mp3',
   portal: 'smash-portal.webm',
@@ -383,7 +386,7 @@ const samples = {
   sonic: 'sonic-shot.webm',
   sawlauncher: 'sawlauncher-shot.webm',
   thunder: 'hammer-thunder.mp3',
-  railgun: 'rail-shot.webm',
+  railgun: 'inferno-dragon-fireloop-01.mp3',
   flamethrower: 'flame-loop.mp3',
   minigun: 'minigun-loop.webm',
   reload: 'rifle_reload.webm',
@@ -417,7 +420,7 @@ class AudioBus {
       this.mix.release.value = 0.14;
       this.mix.connect(ctx.destination);
       if (this.death) this.load(this.death);
-      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload', 'menuClick']) this.load(id);
+      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload', 'menuClick', 'weaponPickup']) this.load(id);
     } catch {}
   }
   unlock() {
@@ -450,8 +453,8 @@ class AudioBus {
     if (!this.ctx) return;
     if (samples[id]) this.load(id);
     if (id === 'cryo') this.load('shatter');
-    if (id === 'tank') this.load('fireworkBoom');
     if (samples[id + 'Boom']) this.load(id + 'Boom');
+    if (id === 'bottles') { this.load('bottlesBoom2'); this.load('bottlesBoom3'); }
     if (['minigun', 'pistol', 'shotgun', 'awp', 'rifle'].includes(id))
       for (const n of [4, 5, 6]) this.load('ric' + n);
   }
@@ -502,7 +505,7 @@ class AudioBus {
     this.epoch++;
     this.sequence++;
     this.last = {};
-    for (const n of this.nodes) if (!keepUI || !['menuClick','buy'].includes(n.key)) this.finish(n, 0.014);
+    for (const n of this.nodes) if (!keepUI || !['menuClick','buy','weaponPickup'].includes(n.key)) this.finish(n, 0.014);
   }
   defeat() {
     this.warning(null);
@@ -530,10 +533,10 @@ class AudioBus {
     const epoch = this.epoch,
       seq = this.sequence;
     this.load(id).then((buffer) => {
-      if ((epoch !== this.epoch && !(['menuClick','buy'].includes(id) && this.keepUI)) || !this.enabled || (loop && seq !== this.sequence)) return;
+      if ((epoch !== this.epoch && !(['menuClick','buy','weaponPickup'].includes(id) && this.keepUI)) || !this.enabled || (loop && seq !== this.sequence)) return;
       if (!loop && !isVoice(id) && id !== 'burst' && ctx.currentTime - t > 0.25) return;
       if (buffer) this.start(id, buffer, volume, loop);
-      else this.pulse('fallback', 0.08);
+      else if (id !== 'railgun') this.pulse('fallback', 0.08);
     });
   }
   track(n, key, level) {
@@ -704,6 +707,7 @@ function claim(s, i, date) {
   return q.amount;
 }
 function unlock(s) {
+  if (magnetQA && !s.owned.includes('magnet')) s.owned.push('magnet');
   for (const w of WEAPONS) if (w.level <= s.kills + 1 && !s.owned.includes(w.id)) s.owned.push(w.id);
   if (mastered(s) && !s.owned.includes('nuke')) s.owned.push('nuke');
   if (!mastered(s)) { s.owned = s.owned.filter(id=>id !== 'nuke'); if(s.equipped==='nuke') s.equipped='tap'; }
@@ -811,7 +815,7 @@ function valid(s) {
   s.superPack = s.superPack === true;
   s.hasHerobrine = s.hasHerobrine === true || s.superPack;
   if (s.superPack) { s.noAds = true; if (!s.owned.includes("magnet")) s.owned.push("magnet"); }
-  else { s.owned = s.owned.filter(id => id !== "magnet"); if (s.equipped === "magnet") s.equipped = "tap"; }
+  else if (!magnetQA) { s.owned = s.owned.filter(id => id !== "magnet"); if (s.equipped === "magnet") s.equipped = "tap"; }
   s.v = 5;
   s.milestones |= d.claimed;
   delete s.masterPractice;
@@ -1176,7 +1180,7 @@ class MonsterPhysics {
       this.smoke.push({x,y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed-20*scale,r:rand(12,24)*scale,ttl:life,max:life,green:true});
     }
   }
-  hit({ x, y, rect, image, killed = false, blast = 0, radius = 0, force = 1 }) {
+  hit({ x, y, rect, image, killed = false, blast = 0, radius = 0, force = 1, glass = false }) {
     const cx = rect.x + rect.width / 2,
       cy = rect.y + rect.height / 2;
     const dx = cx - x,
@@ -1185,13 +1189,13 @@ class MonsterPhysics {
     this.vx = clamp(this.vx + (dx / length) * force * 75, -170, 170);
     this.vy = clamp(this.vy + (dy / length) * force * 60, -115, 115);
     this.rv = clamp(this.rv + (x > cx ? -0.7 : 0.7) * force, -2.4, 2.4);
-    if (blast && !killed) this.visualExplosion(x, y, radius || 150, blast);
+    if (blast && !killed && !glass) this.visualExplosion(x, y, radius || 150, blast);
 
     if (!killed) this.chip(rect, image, x, y, force);
     if (killed) {
       this.explodeChunks(rect, image, x, y, force);
       this.dead = true;
-      this.visualExplosion(x, y, radius || 130, Math.max(blast, 18000));
+      if (!glass) this.visualExplosion(x, y, radius || 130, Math.max(blast, 18000));
     }
   }
   visualExplosion(x, y, radius = 150, energy = 1) {
@@ -1446,13 +1450,18 @@ const { closestRectDistance }=m13;
 const clamp = (v, l, h) => Math.max(l, Math.min(h, v));
 const FLIGHT_SECONDS = 2.143125;
 // Physical shots continue along the aim ray; targeted strikes retain their own mechanics.
-const travellingShot = id => !['tap','nuke','magnet','sonic','railgun','tesla','thunder','airstrike'].includes(id);
+const travellingShot = id => !['tap','nuke','magnet','sonic','railgun','airstrike'].includes(id);
 function extendShot(o, target, r) {
   const dx=target.x-o.x, dy=target.y-o.y, length=Math.hypot(dx,dy);
   if(length<.001) return {x:target.x,y:target.y,ratio:1};
   const edges=[dx>0?(r.width+40-o.x)/dx:dx<0?(-40-o.x)/dx:Infinity,dy>0?(r.height+40-o.y)/dy:dy<0?(-40-o.y)/dy:Infinity];
   const ratio=Math.max(1,Math.min(...edges));
   return {x:o.x+dx*ratio,y:o.y+dy*ratio,ratio};
+}
+// A lob reaches the aimed point before continuing along the original aim ray.
+function lobOffset(arc, t, aimT = 1) {
+  const u = Math.min(1, t / Math.max(.001, aimT));
+  return arc * Math.sin(Math.PI * u) ** 2;
 }
 class WeaponSystem {
   constructor(renderer, audio, onKill) {
@@ -1557,29 +1566,76 @@ class WeaponSystem {
   }
   get rings() {
     if (!this.incoming || !this.active || !this.attackMarks) return [];
-    return this.attackMarks.points.filter(q=>q.left>0).map(q=>({...this.ringAt(q.index), mark:q}));
+    const points = this.attackMarks.points;
+    const layout = points.map(mark=>({...this.ringAt(mark.index), mark}));
+    // Include consumed marks in the layout so surviving markers never jump or grow.
+    let spacing = Infinity;
+    for (let i=0;i<layout.length;i++) for(let j=0;j<i;j++)
+      spacing=Math.min(spacing,Math.hypot(layout[i].x-layout[j].x,layout[i].y-layout[j].y));
+    // The animated arrows extend beyond the circle by up to 27 drawing units.
+    // Fit the complete marker, not just its hit radius, into half the available gap.
+    if (Number.isFinite(spacing)) {
+      const limit=Math.max(0,spacing/2-3);
+      for(const q of layout) {
+        const unit=Math.max(.65,Math.min(1.6,q.r/27));
+        q.markerScale=Math.min(1,limit/Math.max(1,q.r+27*unit));
+        q.r*=q.markerScale;
+        q.unit=unit*q.markerScale;
+      }
+    }
+    return layout.filter(q=>q.mark.left>0);
+  }
+  aimedMark(p) {
+    return this.rings.filter(q=>Math.hypot(p.x-q.x,p.y-q.y)<=q.r+3)
+      .sort((a,b)=>Math.hypot(p.x-a.x,p.y-a.y)-Math.hypot(p.x-b.x,p.y-b.y))[0]?.mark;
+  }
+  resolveMark(mark) { return this.rings.find(q=>q.mark===mark); }
+  consumeMark(ring) {
+    if (!ring || !this.resolveMark(ring.mark)) return false;
+    ring.mark.left--;
+    if (this.attackMarks.points.every(q=>q.left<=0)) {
+      if (!this.s.practice && this.s.extra) this.s.extra.interrupts++;
+      this.attackMarks=null;
+      this.attack=this.nextDelay()+this.delay;
+      this.delay=0; this.step++;
+      this.s.hero=Math.min(100,this.s.hero+5);
+    }
+    return true;
   }
   // Choose separated weak points once per attack, retaining the rotating first target.
   attackPointOffsets(count) {
-    const chosen = [0];
-    while (chosen.length < count) {
-      const candidates = [2,4,1,3].filter(i=>!chosen.includes(i));
-      const separation = i => {
-        const a = this.ringAt(i);
-        return Math.min(...chosen.map(j=>{const b=this.ringAt(j);return Math.hypot(a.x-b.x,a.y-b.y);}));
-      };
-      candidates.sort((a,b)=>separation(b)-separation(a));
-      chosen.push(candidates[0]);
-    }
-    return chosen;
+    // Search all combinations, maximizing the smallest pairwise distance.
+    // Keep the rotating first target when it does not compromise separation.
+    let best=[0], bestScore=-Infinity;
+    const visit=(chosen,start)=>{
+      if(chosen.length===count){
+        let gap=Infinity;
+        for(let i=0;i<chosen.length;i++) for(let j=0;j<i;j++){
+          const a=this.ringAt(chosen[i]), b=this.ringAt(chosen[j]);
+          gap=Math.min(gap,Math.hypot(a.x-b.x,a.y-b.y));
+        }
+        const score=gap+(chosen.includes(0)?1e-6:0);
+        if(score>bestScore){bestScore=score;best=chosen.slice();}
+        return;
+      }
+      for(let i=start;i<5;i++) visit([...chosen,i],i+1);
+    };
+    if(count<=1)return [0];
+    visit([],0);
+    return best;
   }
   ringAt(offset=0) {
     const b = this.r.monsterRect;
     const index = this.s.secretBoss ? 25 : stageOf(this.s.kills);
     const [u, v] = (targets[monsterAt(index).texture] || targets.herobrine)[(this.step + index + offset) % 5];
+    const pose=this.r.collisionPose;
+    const dx=b.width*(u-.5),dy=b.height*(v-.5);
+    const track=pose && this.portalFields.length;
+    const px=dx*(1-.024*(pose?.prep||0))+b.width*(pose?.prep||0)*.035;
+    const py=dy*(1-.06*(pose?.prep||0))+b.height*(pose?.prep||0)*.027;
     return {
-      x: b.x + u * b.width,
-      y: b.y + v * b.height,
+      x: track ? pose.safeX+px*Math.cos(pose.tilt)-py*Math.sin(pose.tilt) : b.x + u * b.width,
+      y: track ? pose.safeY+px*Math.sin(pose.tilt)+py*Math.cos(pose.tilt) : b.y + v * b.height,
       r: clamp(
         Math.min(b.height * 0.099, b.width * 0.21),
         Math.max(11, 17 * (this.r.view?.scale || 1)),
@@ -1745,20 +1801,23 @@ class WeaponSystem {
       this.fire(w);
       this.buffer = 0;
     }
-    // Inferno: continuous contact damage; one charge unit per original firing interval.
+    // Inferno: continuous contact damage and energy drain.
+    const infernoWasActive = !!this.infernoBeam;
     this.infernoBeam = null;
     if (w.id === 'railgun' && this.held && !this.stun && !this.slot().loading && this.aim && this.aimAllowed(this.aim) && (s.noReload || this.slot().ammo>0)) {
       const a = this.slot(), o = this.r.muzzlePoint(w.id, this.aim);
       const angle = Math.atan2(this.aim.y-o.y, this.aim.x-o.x);
       const length = Math.hypot(this.r.width,this.r.height)*1.5;
       let p = {x:o.x+Math.cos(angle)*length,y:o.y+Math.sin(angle)*length}, contact = null;
-      for(let d=0;d<=length;d+=3) {
+      const aimed=this.resolveMark(this.aimedMark(this.aim));
+      if(aimed) { contact={x:aimed.x,y:aimed.y}; p=contact; }
+      for(let d=0;!aimed && d<=length;d+=3) {
         const x=o.x+Math.cos(angle)*d,y=o.y+Math.sin(angle)*d;
         if(this.r.opaqueAt(x,y)) { contact={x,y}; p=contact; break; }
       }
       this.infernoBeam={o,p};
       if(!s.practice && !s.daily.used.includes(w.id)) s.daily.used.push(w.id);
-      if(a.cd<=0) { a.cd=w.interval; this.audio.play(w.id,.36); }
+      this.audio.play(w.id,.36,true);
       if(contact) {
         this.infernoHeat=Math.min(4,this.infernoHeat+dt);
         this.infernoTick+=dt;
@@ -1766,17 +1825,20 @@ class WeaponSystem {
           this.infernoTick-=.1;
           const multiplier=1+this.infernoHeat*.5;
           this.active=true;
-          this.apply(w.id,damage(s,w.id)*.1/w.interval*multiplier,contact.x,contact.y,false);
+          const weak=this.consumeMark(this.resolveMark(aimed?.mark));
+          this.apply(w.id,damage(s,w.id)*.1/w.interval*multiplier*(weak?2:1),contact.x,contact.y,weak);
         }
       } else this.infernoHeat=this.infernoTick=0;
       if(!this.locked && !s.noReload) {
-        a.beamSpent=(a.beamSpent||0)+dt;
-        if(a.beamSpent>=w.interval) {
-          a.beamSpent-=w.interval; a.count++;
-          if(--a.ammo===0) { a.beamSpent=0; this.reload(); this.infernoHeat=this.infernoTick=0; }
-        }
+        // Preserve the old upgraded magazine's approximate beam duration.
+        const duration = (3 + Math.floor(3 * .08 * Math.min(s.power, 12))) * w.interval;
+        a.ammo = Math.max(0, a.ammo - 100 * dt / duration);
+        if(a.ammo <= 1e-8) { a.ammo = 0; this.infernoBeam = null; this.reload(); }
       }
-    } else this.infernoHeat=this.infernoTick=0;
+    } else {
+      if (infernoWasActive) this.audio.stopLoops();
+      this.infernoHeat=this.infernoTick=0;
+    }
     this.buffer = Math.max(0, this.buffer - dt);
     for (const b of this.bullets) {
       if (this.locked) return;
@@ -1785,7 +1847,7 @@ class WeaponSystem {
       b.prevX = b.x;
       b.prevY = b.y;
       b.x = b.ox + (b.tx - b.ox) * t;
-      b.y = b.oy + (b.ty - b.oy) * t - b.arc * 4 * t * (1 - t);
+      b.y = b.oy + (b.ty - b.oy) * t - lobOffset(b.arc, t, b.aimT);
       b.vx = b.x - b.prevX;
       b.vy = b.y - b.prevY;
       if (b.kind === 'rocket' || b.id === 'acid' || b.id === 'airstrike') {
@@ -1793,7 +1855,14 @@ class WeaponSystem {
         const n=Math.min(12,Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)/step)));
         for(let j=0;j<n;j++) this.r.physics.trail(b.prevX+b.vx*j/n,b.prevY+b.vy*j/n,b.id==='acid',scale);
       }
-      if (!b.back && travellingShot(b.id)) {
+      if (!b.back && b.targetMark) {
+        // A deliberately aimed shot reaches its selected marker before body collisions.
+        if (t >= 1) {
+          const q=this.resolveMark(b.targetMark);
+          if(q) { b.x=q.x; b.y=q.y; b.collided=true; this.land(b); }
+          else if(this.r.opaqueAt(b.x,b.y)) { b.collided=true; this.land(b); }
+        }
+      } else if (!b.back && travellingShot(b.id)) {
         const n = Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy)/3));
         for (let j=1;j<=n;j++) {
           const x=b.prevX+b.vx*j/n, y=b.prevY+b.vy*j/n;
@@ -1801,6 +1870,8 @@ class WeaponSystem {
             b.x=x; b.y=y; b.age=b.duration; b.collided=true; this.land(b); break;
           }
         }
+        // A physical shot that reaches the off-screen endpoint without contact is a miss.
+        // Never call land() merely because its flight timer expired.
       } else if (t >= 1) this.land(b);
     }
     this.bullets = this.bullets.filter((b) => b.age < b.duration);
@@ -1831,15 +1902,22 @@ class WeaponSystem {
       if (!this.locked && f.age >= 5.93 && !f.collapsed) {
         f.collapsed = true;
         const box = this.r.monsterRect;
+        const pose = this.r.collisionPose;
         let contact = null;
         for (let iy=1; iy<8 && !contact; iy++) for (let ix=1; ix<8; ix++) {
-          const x=box.x+box.width*ix/8, y=box.y+box.height*iy/8;
+          const dx=box.width*(ix/8-.5), dy=box.height*(iy/8-.5);
+          const a=pose?.tilt || 0;
+          const x=(pose?.safeX ?? box.x+box.width/2)+dx*Math.cos(a)-dy*Math.sin(a);
+          const y=(pose?.safeY ?? box.y+box.height/2)+dx*Math.sin(a)+dy*Math.cos(a);
           if (Math.hypot(x-f.x,y-f.y)<=620*f.scale && this.r.opaqueAt(x,y)) { contact={x,y}; break; }
         }
+        this.audio.play('portalBoom',.41);
+        this.r.specialImpact('portal',f.x,f.y);
         if (contact) this.apply('portal',f.power,contact.x,contact.y,false,620*f.scale);
+        else this.r.explosion(f.x,f.y,160*f.scale);
       }
     }
-    this.portalFields = this.portalFields.filter(f=>f.age<6.15);
+    this.portalFields = this.portalFields.filter(f=>f.age<6.38);
     for (const e of this.echoes)
       if ((e.wait -= dt) <= 0 && !this.locked) this.apply(e.id, e.power, e.x, e.y, false);
     this.echoes = this.echoes.filter((e) => e.wait > 0);
@@ -1877,10 +1955,10 @@ class WeaponSystem {
     if (id === 'tap' && a.count % 3 === 0) power *= 2;
     if (id === 'sonic' && a.count % 4 === 0) power *= 3;
     const loop = ['flamethrower', 'minigun'].includes(id) && this.held;
-    this.audio.play(id, id === 'minigun' ? 0.19 : 0.36, loop);
-    const o = r.muzzlePoint(id, p);
+    if (id !== 'thunder') this.audio.play(id, id === 'minigun' ? 0.19 : 0.36, loop);
+    const o = r.muzzlePoint(id, p), targetMark=this.aimedMark(p);
     if (id === 'sonic') {
-      r.fireSonicFx(o, p, power, a.count);
+      r.fireSonicFx(o, p, power, a.count, targetMark);
       if (w.magazine && !this.s.noReload && --a.ammo === 0) this.reload();
       return;
     }
@@ -1915,7 +1993,7 @@ class WeaponSystem {
         ty,
         age: 0,
         duration: w.flight + i * 0.006,
-        arc: ['grenade','bottles','portal'].includes(id) ? r.height * .22 : 0,
+        arc: ['grenade','bottles','portal','thunder'].includes(id) ? Math.min(r.height * .075, Math.hypot(tx-o.x,ty-o.y)*.12) : 0,
         power,
         count: a.count,
       };
@@ -1924,8 +2002,8 @@ class WeaponSystem {
         const end=extendShot(o,{x:tx,y:ty},r);
         proj.tx=end.x; proj.ty=end.y;
         proj.duration=Math.max(.016,Math.hypot(end.x-o.x,end.y-o.y)/Math.max(1,r.width*.65)*(w.flight+i*.006));
-        // Keep a shallow lob for thrown objects without ending at the pointer.
-        if (proj.arc) proj.arc *= Math.min(1.5,end.ratio);
+        // Complete the shallow lob at the pointer, not at the off-screen endpoint.
+        if (proj.arc) proj.aimT = 1/end.ratio;
       }
       if(id==='airstrike'){
         const spacing = Math.min(42 * r.view.scale, b.width * .18);
@@ -1935,6 +2013,10 @@ class WeaponSystem {
         proj.y = proj.oy = -100 - i * 36 * r.view.scale;
         proj.duration = w.flight + i * .12;
         proj.power = power / 3;
+      }
+      if (i===0 && targetMark) {
+        const q=this.resolveMark(targetMark);
+        if(q) { proj.targetMark=targetMark; proj.tx=q.x; proj.ty=q.y; proj.duration=w.flight; proj.aimT=1; }
       }
       if (id === 'tap') this.land({ ...proj, x: tx, y: ty });
       else this.bullets.push(proj);
@@ -1949,22 +2031,28 @@ class WeaponSystem {
       box = r.monsterRect;
     const radius = w.kind ? clamp(box.height * 0.44, 54, 164) : 0;
     const dist = closestRectDistance(x, y, box);
-    if (radius) this.audio.play(id + 'Boom', 0.41);
+    const aimed = b.targetMark ? this.resolveMark(b.targetMark) : null;
+    if (id === 'bottles') {
+      this.audio.play(['bottlesBoom','bottlesBoom2','bottlesBoom3'][Math.floor(Math.random()*3)], .41);
+      r.specialImpact(id,x,y,b);
+    } else if (radius && !['portal','thunder'].includes(id)) this.audio.play(id + 'Boom', 0.41);
     if (id === 'portal') {
+      this.consumeMark(aimed || this.rings.find(q=>Math.hypot(x-q.x,y-q.y)<=q.r+3));
       this.portalFields.push({x,y,age:0,scale:Math.max(.1,r.view.scale),power:b.power*1.54,collapsed:false});
       return;
     }
     if (id === 'acid') {
+      this.consumeMark(aimed || this.rings.find(q=>Math.hypot(x-q.x,y-q.y)<=q.r+3));
       this.gasClouds.push({x,y,age:0,tick:0,emit:1,scale:Math.max(.1,r.view.scale),power:b.power*1.54});
       return;
     }
     if (!b.collided && dist > (radius || Math.max(9, Math.min(20, box.width * 0.1)))) {
-      if (radius) r.explosion(x, y, radius);
+      if (radius && id !== 'bottles') r.explosion(x, y, radius);
       return;
     }
     if (!this.active) this.idleAt = this.time + 10;
     this.active = true;
-    const ring = this.rings.find(q=>Math.hypot(x-q.x,y-q.y)<=q.r+3), weak=!!ring;
+    const ring = aimed || this.rings.find(q=>Math.hypot(x-q.x,y-q.y)<=q.r+3), weak=!!ring;
     if (['rifle', 'pistol', 'minigun', 'shotgun', 'awp'].includes(id)) {
       const edge = Math.max(
         Math.abs((x - box.x) / box.width - 0.5),
@@ -1974,20 +2062,11 @@ class WeaponSystem {
     }
     const factor = weak ? (id === 'awp' ? 3 : id === 'railgun' ? 2 : 1.75) : 1;
     let power = b.power * factor * (radius ? 1 - (0.6 * dist) / radius : 1);
-    if (weak) ring.mark.left--;
-    if (weak && this.attackMarks.points.every(q=>q.left<=0)) {
-      if (!this.s.practice && this.s.extra) this.s.extra.interrupts++;
-      this.attackMarks=null;
-      this.attack = this.nextDelay() + this.delay;
-      this.delay = 0;
-
-      this.step++;
-
-      this.s.hero = Math.min(100, this.s.hero + 5);
-    }
+    if (weak) this.consumeMark(ring);
     if (id === 'flamethrower') this.burn = 2;
     if(id==='airstrike') for(let j=1;j<=3;j++) this.echoes.push({id,power:power*.18,x,y,wait:j*.35});
-    if(['firework','acid','portal','bottles'].includes(id)) r.specialImpact(id,x,y);
+    if(['firework','acid','portal'].includes(id)) r.specialImpact(id,x,y);
+    if (id === 'thunder') this.audio.play('thunder', .41);
     if (id === 'thunder' || (id === 'tesla' && b.count % 3 === 0)) {
       // Delays affect the next windup. An ongoing audio cue always plays once.
       if (this.incoming) this.delay = Math.min(1.2, this.delay + 0.4);
@@ -2003,8 +2082,8 @@ class WeaponSystem {
       }
     }
     if (id === 'tank' && mastered(this.s)) {
-      r.specialImpact('firework', x, y);
-      this.audio.play('fireworkBoom', 0.21);
+      // The shell already triggers the standard fire/smoke blast and tankBoom.
+      // Mastery adds damage echoes only, never fireworks.
       for (let i = 1; i <= 3; i++)
         this.echoes.push({
           id,
@@ -2024,8 +2103,8 @@ class WeaponSystem {
     if (this.locked) return;
     const h = hit(this.s, power, id, weak);
     if (!h) return;
-    this.r.impact(h.dealt, h.dead, x, y, { blast: !!radius, radius, weak });
-    if (weak || ['tesla', 'sonic', 'firework', 'railgun', 'thunder', 'sawlauncher'].includes(id))
+    this.r.impact(h.dealt, h.dead, x, y, { blast: !!radius, radius, weak, glass: id === 'bottles' });
+    if (id !== 'bottles' && (weak || ['tesla', 'sonic', 'firework', 'railgun', 'thunder', 'sawlauncher'].includes(id)))
       this.r.specialImpact(id, x, y);
     if (h.dead) {
       this.locked = true;
@@ -2227,7 +2306,7 @@ const specs = {
   awp: ['awp-frame-0', 300, 0.928, 0.423],
   grenade: ['grenade', 110, 0.52, 0.45],
   firework: ['firework', 210, .94, .45],
-  bottles: ['bottles', 190, .94, .45],
+  bottles: ['bottles', 155, .94, .45],
   rpg: ['rpg', 310, .94, .45],
   portal: ['portal', 210, .94, .45],
   acid: ['acid', 210, .94, .45],
@@ -2435,6 +2514,7 @@ class SceneRenderer {
       image,
       killed,
       blast: extra.blast ? damage : 0,
+      glass: extra.glass,
       radius: extra.radius || 0,
       force: extra.blast ? 2.1 : 0.9,
     });
@@ -2457,13 +2537,13 @@ class SceneRenderer {
       killed,
     });
   }
-  fireSonicFx(m, aim, power, count) {
+  fireSonicFx(m, aim, power, count, targetMark) {
     const angle=Math.atan2(aim.y-m.y,aim.x-m.x),half=.43,q=1;
     const rand=(a,b)=>a+Math.random()*(b-a);
     // Store effects in Smash's reference coordinates, then scale for Miners.
     const scale=Math.max(.01,this.view.scale);
     m={x:m.x/scale,y:m.y/scale};
-    this.sonicWaves.push({x:m.x,y:m.y,a:angle,life:1.72,max:1.72,front:0,power:power*.8,count,hits:0});
+    this.sonicWaves.push({x:m.x,y:m.y,a:angle,life:1.72,max:1.72,front:0,power:power*.8,count,hits:0,targetMark});
   for(let i=0;i<36;i++){const a=angle+rand(-half,half),sp=rand(140,560)*q;this.sonicFx.push({kind:'spark',x:m.x,y:m.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:rand(.14,.5),max:.5,r:rand(1.5,4.5),color:SONIC_COLORS[i%7]})}
   for(let i=0;i<22;i++){const a=angle+rand(-.35,.35),sp=rand(170,430)*(.65+q*.35),life=rand(1.85,2.55);this.sonicFx.push({kind:'note',x:m.x,y:m.y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life,max:life,r:rand(2.6,4.4),rot:rand(-.5,.5),spin:rand(-.8,.8),glyph:i%3,color:SONIC_COLORS[i%7],power:power*.2/22,count,hit:false})}
     this.sonicFx=this.sonicFx.slice(-170);
@@ -2482,7 +2562,12 @@ class SceneRenderer {
         const start=Math.max(12,prev-i*24);
         const steps=Math.max(1,Math.ceil((end-start)/6));
         let contact=null;
-        for(let j=0;j<=steps && !contact;j++){
+        const aimed=i===0 && sys.resolveMark(w.targetMark);
+        if(aimed) {
+          const distance=Math.hypot(aimed.x/scale-w.x,aimed.y/scale-w.y);
+          if(end>=distance) contact={x:aimed.x,y:aimed.y,targetMark:aimed.mark};
+        }
+        for(let j=0;!aimed && j<=steps && !contact;j++){
           const radius=start+(end-start)*j/steps;
           const samples=Math.max(8,Math.ceil(radius*.86/8));
           for(let k=0;k<=samples;k++){
@@ -2529,8 +2614,33 @@ class SceneRenderer {
     c.restore();
   }
   specialImpact(id, x, y, bullet = null) {
+    if (id === 'thunder') {
+      const scale = Math.max(.1, this.view.scale), box = this.monsterRect;
+      for (const side of [-1,0,1]) {
+        const endX = side ? Math.max(box.x, Math.min(box.x+box.width, x+side*135*scale)) : x;
+        const endY = side ? Math.max(box.y, Math.min(box.y+box.height, y+25*scale)) : y;
+        const startX = endX+side*170*scale;
+        const points = Array.from({length:12}, (_,i) => {
+          const t=i/11;
+          return [startX+(endX-startX)*t+(i>0&&i<11?(Math.random()-.5)*56*scale:0), 15*scale+(endY-15*scale)*t];
+        });
+        this.specialFx.push({id:'thunderBolt',x:endX,y:endY,points,life:.24,max:.24,scale,vx:0,vy:0});
+      }
+      this.specialFx=this.specialFx.slice(-150);
+      return;
+    }
     if (!['firework','acid','portal','bottles'].includes(id)) return; // Mob-colored debris is emitted by physics.hit.
     if (id === 'acid') { this.physics.smokeCloud(x,y,this.view.scale); return; }
+    if (id === 'bottles') {
+      const color = ({'bottles-projectile-amber':'#ffab3e','bottles-projectile-green':'#75dc60','bottles-projectile-purple':'#bd5cff'})[bullet?.texture] || '#53b4ff';
+      const scale = this.view.scale;
+      for(let i=0;i<26;i++){
+        const a=Math.random()*TAU, speed=(90+Math.random()*490)*scale, life=.65+Math.random()*.7;
+        this.specialFx.push({id,x,y,px:x,py:y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed-70*scale,life,max:life,color,r:(3+Math.random()*8)*scale,rot:Math.random()*TAU,spin:(Math.random()-.5)*36});
+      }
+      this.specialFx=this.specialFx.slice(-150);
+      return;
+    }
     const particles =
       id === 'firework'
         ? 34
@@ -2606,11 +2716,13 @@ class SceneRenderer {
     if(n){n.flash*=Math.exp(-dt*15);n.after*=Math.exp(-dt*.54);for(const r of n.rings){r.life-=dt;r.r+=(r.max-r.r)*(1-Math.exp(-dt*6));}n.rings=n.rings.filter(r=>r.life>0);for(const f of n.fx){f.life-=dt;f.x+=f.vx*dt;f.y+=f.vy*dt;if(f.kind==='smoke'){f.vy-=22*dt;f.vx*=Math.exp(-dt*.45);f.r+=16*dt;}else{f.vy+=360*dt;f.vx*=Math.exp(-dt*.8);}}n.fx=n.fx.filter(f=>f.life>0);if(!n.fx.length&&!n.rings.length&&n.after<=.006&&n.flash<=.003)this.nukeFx=null;}
     for (const p of this.specialFx) {
       p.life -= dt;
+      if (p.id === 'thunderBolt') continue;
       p.px = p.x;
       p.py = p.y;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += 150 * dt;
+      p.vy += (p.id === 'bottles' ? 800*this.view.scale : 150) * dt;
+      if(p.id === 'bottles') p.rot += p.spin*dt;
     }
     this.specialFx = this.specialFx.filter((p) => p.life > 0);
     this.hurt = Math.max(0, (this.hurt || 0) - dt);
@@ -2688,6 +2800,27 @@ class SceneRenderer {
       else {const t=ease(Math.min(1,mag.elapsed/.45));x=wall+(baseX-wall)*t;}
       cx=x+width/2;
     }
+    // A single sprite rig: use the strongest nearby field, not additive teleportation.
+    let portalTilt=0;
+    if (!mag && state.hp>0) {
+      const fields=this.weaponSystem?.portalFields || [];
+      const baseX=x+width/2, baseY=y+height/2;
+      let best=0;
+      for(const f of fields) {
+        const d=Math.hypot(f.x-baseX,f.y-baseY);
+        const reach=720*f.scale;
+        if(d>=reach) continue;
+        const t=Math.max(0,Math.min(1,(f.age-.28)/5.65));
+        const back=Math.max(0,Math.min(1,(6.38-f.age)/.45));
+        const strength=(t*t*(3-2*t))*back*(1-.45*d/reach);
+        if(strength<=best) continue;
+        best=strength;
+        x=baseX-width/2+(f.x-baseX)*strength;
+        y=baseY-height/2+(f.y-baseY)*strength;
+        portalTilt=Math.sin(t*Math.PI*3)*.65*strength;
+      }
+      cx=x+width/2;
+    }
     this.monsterRect = { x, y, width, height };
     this.collisionImage = image;
     this.collisionPose = null;
@@ -2720,7 +2853,7 @@ class SceneRenderer {
     c.restore();
     if (state.hp > 0) {
       c.save();
-      const tilt = (this.physics.rot + this.shake * 0.03 * Math.sin(this.time * 37)) * Math.min(1, scale);
+      const tilt = portalTilt + (this.physics.rot + this.shake * 0.03 * Math.sin(this.time * 37)) * Math.min(1, scale);
       const halfW = (Math.abs(width * Math.cos(tilt)) + height * Math.abs(Math.sin(tilt))) / 2;
       const halfH = (Math.abs(height * Math.cos(tilt)) + width * Math.abs(Math.sin(tilt))) / 2;
       const right = this.view.right - halfW - 4;
@@ -2785,11 +2918,11 @@ class SceneRenderer {
     }
     const sys = this.weaponSystem;
     if (sys && sys.active && sys.incoming && state.hp > 0) {
-      for (const {x:rx,y:ry,r,mark} of sys.rings) {
+      for (const {x:rx,y:ry,r,mark,unit:fitUnit} of sys.rings) {
       const danger = sys.incoming;
       c.save();
       c.translate(rx, ry);
-      const unit = Math.max(0.65, Math.min(1.6, r / 27));
+      const unit = fitUnit ?? Math.max(0.65, Math.min(1.6, r / 27));
       if (danger) {
         const beat = (1 - Math.cos(sys.flightProgress * 8 * Math.PI)) * 0.5;
         const radius = r + unit * (1 + beat);
@@ -2838,8 +2971,11 @@ class SceneRenderer {
       }
     }
     c.save();
+    // Portal rendering must use a clamp in the renderer scope.
+    const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
     for (const f of this.weaponSystem?.portalFields || []) {
       const k=clamp(f.age/.28,0,1)*clamp((6.15-f.age)/.85,0,1), rad=(74+500*k)*f.scale;
+      if(k<=0) continue;
       c.save(); c.translate(f.x,f.y); c.globalAlpha=k; c.globalCompositeOperation='screen';
       const glow=c.createRadialGradient(0,0,0,0,0,Math.max(1,rad));
       glow.addColorStop(0,'rgba(100,30,190,.65)'); glow.addColorStop(.45,'rgba(145,45,255,.25)'); glow.addColorStop(1,'rgba(100,30,190,0)');
@@ -2848,12 +2984,24 @@ class SceneRenderer {
       c.restore();
     }
     for (const p of this.specialFx) {
+      if (p.id === 'thunderBolt') {
+        c.save(); c.globalCompositeOperation='screen'; c.globalAlpha=Math.max(0,p.life/p.max);
+        c.shadowBlur=0; c.lineJoin='round'; c.lineCap='round';
+        c.beginPath(); p.points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));
+        c.strokeStyle='rgba(70,150,255,.38)'; c.lineWidth=14*p.scale; c.stroke();
+        c.strokeStyle='#ebf8ff'; c.lineWidth=3.5*p.scale; c.stroke();
+        const rad=90*p.scale, glow=c.createRadialGradient(p.x,p.y,0,p.x,p.y,rad);
+        glow.addColorStop(0,'rgba(255,255,255,.9)'); glow.addColorStop(.35,'rgba(85,165,255,.5)'); glow.addColorStop(1,'rgba(40,100,255,0)');
+        c.fillStyle=glow; c.beginPath(); c.arc(p.x,p.y,rad,0,TAU); c.fill(); c.restore();
+        continue;
+      }
       c.globalAlpha = Math.min(1, p.life / 0.3);
       c.fillStyle = p.color;
       c.shadowBlur = p.id === 'firework' ? 10 : 5;
       c.shadowColor = p.color;
       c.beginPath();
-      if(p.id==='sonic'){c.font=`bold ${Math.round(p.r*5)}px monospace`;c.fillText('♫',p.x,p.y);}else {c.arc(p.x, p.y, p.id==='acid'?p.r*4:p.r, 0, TAU);c.fill();}
+      if(p.id==='bottles'){c.save();c.translate(p.x,p.y);c.rotate(p.rot);c.shadowBlur=0;c.globalAlpha*=.85;c.strokeStyle='#f5fcff';c.lineWidth=1;c.moveTo(-p.r*.75,p.r*.32);c.lineTo(p.r*.82,p.r*.12);c.lineTo(p.r*.36,-p.r*.72);c.lineTo(-p.r*.15,-p.r);c.closePath();c.fill();c.stroke();c.restore();}
+      else if(p.id==='sonic'){c.font=`bold ${Math.round(p.r*5)}px monospace`;c.fillText('♫',p.x,p.y);}else {c.arc(p.x, p.y, p.id==='acid'?p.r*4:p.r, 0, TAU);c.fill();}
     }
     c.restore();
     c.save();
@@ -3090,7 +3238,7 @@ class SceneRenderer {
       } else {
         const key = b.texture || (['bottles','portal','rpg','firework','airstrike'].includes(b.id) ? b.id+'-projectile' : b.kind === 'grenade' ? 'grenade' : 'tank-shell'),
           im = this.assets.get(key);
-        const sz = b.id === 'airstrike' ? 82 * this.view.scale : b.id === 'rpg' ? 82 * this.view.scale : b.id === 'firework' ? 64 * this.view.scale : b.id === 'bottles' ? 45 * this.view.scale : b.kind === 'grenade' ? 58 * this.view.scale : 27;
+        const sz = b.id === 'airstrike' ? 82 * this.view.scale : b.id === 'rpg' ? 82 * this.view.scale : b.id === 'firework' ? 64 * this.view.scale : b.id === 'bottles' ? 37 * this.view.scale : b.kind === 'grenade' ? 58 * this.view.scale : 27;
         c.save();
         c.translate(b.x, b.y);
         c.rotate(b.id === 'airstrike' ? Math.PI / 5 : b.kind === 'grenade' ? b.age * 9 : Math.atan2(b.vy, b.vx));
@@ -3327,7 +3475,7 @@ class UI {
     $('h2').classList.toggle('long', hpText.length > 15);
     $('ammo').classList.toggle('nuke-hud', w.id === 'nuke');
     $('ammo').disabled = s.noReload || !w.magazine || a.ammo === w.magazine || !!a.loading;
-    put('load', s.noReload && w.magazine ? '∞' : a.loading ? a.loading.toFixed(1) + ' с' : w.magazine ? a.ammo + ' / ' + w.magazine : w.id==='nuke'?'':'Меч');
+    put('load', s.noReload && w.magazine ? '∞' : a.loading ? a.loading.toFixed(1) + ' с' : w.id === 'railgun' ? Math.ceil(a.ammo) + '%' : w.magazine ? a.ammo + ' / ' + w.magazine : w.id==='nuke'?'':'Меч');
     const n = damage(s, w.id),
       display = n < 10 ? String(Math.round(n * 10) / 10).replace('.', ',') : fmt(Math.round(n));
     put('stat', w.id==='nuke'?'Ядерка':(w.pellets > 1 ? w.pellets + ' × ' : '') + display + ' урона');
@@ -3362,9 +3510,11 @@ class UI {
     }
     if (g.busy || g.sys.locked) return;
     const pos = this.tab === tab ? $('content').scrollTop : 0;
+    const openingArmory = tab === 'shop' && this.tab !== 'shop';
     this.tab = tab;
     $('shade').hidden = false;
     g.pause();
+    if (openingArmory) g.audio.play('weaponPickup', .44);
     this.draw();
     put(
       'heading',
@@ -3473,16 +3623,16 @@ class UI {
         ['mvm3_coins_1500','1 500 монет','coins-small',9],
         ['mvm3_coins_5000','5 000 монет','coins-medium',29],
         ['mvm3_coins_10000','10 000 монет','coins-large',69],
-        ['mvm3_no_ads','Без рекламы','no-ads',49],
+        ['mvm3_no_ads','Без рекламы навсегда','no-ads',49],
         ['mvm3_superpack','Супернабор','',99],
-        ['mvm3_no_reload','Без перезарядки','infinity',19]
+        ['mvm3_no_reload','Без перезарядки — всё оружие','infinity',19]
       ];
       const img = (path) => `<img src="${asset(path)}" alt="">`;
       const storeImg = (name) => img('assets/store/'+name+'.webp');
       html = '<div class="donation-grid">'+offers.map(([id,name,icon,price],i)=>{
         const product = net.catalog.find(p=>p.id===id);
         const owned = i===3 ? s.noAds : i===4 ? s.superPack : i===5 ? s.noReload : false;
-        const art = i===4 ? '<div class="bundle-items"><div>'+img('assets/monsters/herobrine.webp')+'<small>Херобрин</small></div><strong>+</strong><div>'+storeImg('magnet')+'<small>Магнитная пушка</small></div><strong>+</strong><div>'+storeImg('no-ads')+'<small>Без рекламы</small></div></div>' : '<div class="art donation-art">'+(i===5?img('assets/special/minigun.webp'):'')+storeImg(icon)+'</div>';
+        const art = i===4 ? '<div class="bundle-items"><div>'+img('assets/monsters/herobrine.webp')+'<small>Херобрин</small></div><strong>+</strong><div>'+storeImg('magnet')+'<small>Магнитная пушка</small></div><strong>+</strong><div>'+storeImg('no-ads')+'<small>Без рекламы навсегда</small></div></div>' : '<div class="art donation-art">'+(i===5?img('assets/special/minigun.webp'):'')+storeImg(icon)+'</div>';
         return `<article class="tile donation-card ${i===4?'donation-bundle':''} ${i===5?'donation-reload':''}"><b>${name}</b>${art}<button class="gold" ${product&&!owned?'data-pay="'+id+'"':'disabled'}>${owned?'Куплено':product?fmt(Number(product.price))+' Я':price+' Я'}</button></article>`;
       }).join('')+'</div>';
       if (net.sdk?.adv?.showRewardedVideo)
@@ -3877,6 +4027,7 @@ async function choose(id) {
   sys.kick = 0;
 
   ui.close();
+  audio.play('weaponPickup', .44);
   ui.draw();
   persist(false);
 }
@@ -3985,7 +4136,7 @@ function wire() {
     if (!b || b.disabled || (ui.tab && !$('shade').contains(b))) return;
     const { tab, equip: id, claim: index, action, practice, pay } = b.dataset;
     audio.unlock();
-    if (index === undefined && b.id !== 'power' && action !== 'up' && b.id !== 'ammo') audio.play('menuClick', .45);
+    if (index === undefined && tab !== 'shop' && !id && b.id !== 'power' && action !== 'up' && b.id !== 'ammo') audio.play('menuClick', .45);
     if (b.dataset.rating) { ui.weekly = b.dataset.rating === "week"; return ui.open("rating"); }
     if (tab) return ui.open(b.matches('.top .money') && net.catalog.length ? 'store' : tab);
     if (id) return choose(id);
@@ -4075,7 +4226,7 @@ async function boot() {
   $('splash').querySelector('span').textContent = 'Подключаем сервисы…';
   await net.init(pause);
   $('splash').querySelector('span').textContent = 'Загружаем сохранение…';
-  g.s = g.main = await save.load();
+  g.s = g.main = unlock(await save.load());
   audio.enabled = g.main.sound = true;
   $('splash').querySelector('span').textContent = 'Загружаем сцену…';
 
