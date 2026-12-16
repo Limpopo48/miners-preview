@@ -545,7 +545,22 @@ class AudioBus {
     n.vol = gain;
     n.key = key;
     n.connect(gain);
-    gain.connect(this.mix);
+    // Portal effects have their own dynamics channel: no ducking of combat audio.
+    if (key === 'portal' || key === 'portalBoom') {
+      if (!this.portalMix) {
+        const bus = this.ctx.createDynamicsCompressor();
+        bus.threshold.value = -18;
+        bus.ratio.value = 6;
+        bus.attack.value = .004;
+        bus.release.value = .12;
+        const output = this.ctx.createGain();
+        output.gain.value = .55;
+        bus.connect(output);
+        output.connect(this.ctx.destination);
+        this.portalMix = bus;
+      }
+      gain.connect(this.portalMix);
+    } else gain.connect(this.mix);
     this.nodes.add(n);
     n.onended = () => {
       this.nodes.delete(n);
@@ -571,7 +586,9 @@ class AudioBus {
     const ctx = this.ctx,
       t = ctx.currentTime;
     if (loop && Array.from(this.nodes).some((n) => n.key === id && n.loop && !n.ending)) return;
-    if (this.nodes.size > 26 && !isVoice(id) && id !== 'burst') return;
+    const portalSound = key => key === 'portal' || key === 'portalBoom';
+    const activeCount = Array.from(this.nodes).filter(n => !n.ending && portalSound(n.key) === portalSound(id)).length;
+    if (portalSound(id) ? activeCount >= 4 : activeCount > 26 && !isVoice(id) && id !== 'burst') return;
     const n = ctx.createBufferSource();
     n.buffer = buf;
     n.loop = loop;
@@ -631,10 +648,11 @@ const MAX_POWER = 64;
 const cap = (s) => Math.min(MAX_POWER, (s.kills + 1) * 2);
 const price = (s) => Math.max(5, 5 * Math.round(pot(Math.floor(s.power / 2)) * (s.power % 2 ? 0.6 : 0.3) / 5));
 const damage = (s, id) => weaponById(id).damage * 1.10 ** s.power;
-const score = (s) =>
-  s.kills * 100 +
-  Math.floor(s.kills / 25) * 1500 +
-  [5, 10, 13, 15, 20, 25].filter((i) => i <= stageOf(s.kills)).length * 250;
+const score = (s) => {
+  const kills = Math.max(s.kills, Number.isSafeInteger(s.bestKills) ? s.bestKills : 0);
+  return kills * 100 + Math.floor(kills / 25) * 1500 +
+    [5, 10, 13, 15, 20, 25].filter((i) => i <= stageOf(kills)).length * 250;
+};
 const payout = (k, hp) => Math.floor((pot(k) * 0.6 * (maxHP(k) - hp)) / maxHP(k));
 const prize = (s) => Math.max(8, Math.round(pot(s.kills) * 0.24));
 
@@ -746,6 +764,7 @@ function hit(s, amount, id, weak) {
   if (dead) {
     if (!s.practice) s.daily.kills++;
     s.kills++;
+    if (!s.practice) s.bestKills = Math.max(s.bestKills || 0, s.kills);
     if (!s.practice) unlock(s);
     s.hp = maxHP(s.kills);
     s.hero = 100;
@@ -761,10 +780,10 @@ function valid(s) {
     !int(s.hp, maxHP(s.kills)) ||
     !s.hp ||
     !int(s.coins) ||
-    !int(s.power, cap(s)) ||
+    !int(s.power, s.v === 5 ? cap({kills: 1e7}) : cap(s)) ||
+    (s.runEpoch !== undefined && !int(s.runEpoch)) ||
     !int(s.stamp) ||
-    !int(s.hero, 100) ||
-    s.hero < 1
+    !int(s.hero, 100)
   )
     return null;
   const migrate = (id) => id === 'cryo' ? 'firework' : id;
@@ -817,6 +836,7 @@ function valid(s) {
   if (s.superPack) { s.noAds = true; if (!s.owned.includes("magnet")) s.owned.push("magnet"); }
   else if (!magnetQA) { s.owned = s.owned.filter(id => id !== "magnet"); if (s.equipped === "magnet") s.equipped = "tap"; }
   s.v = 5;
+  s.bestKills = Math.max(s.kills, int(s.bestKills, 1e7) ? s.bestKills : 0);
   s.milestones |= d.claimed;
   delete s.masterPractice;
   return unlock(s);
@@ -1001,9 +1021,40 @@ class SaveManager {
           } catch {}
       }
     }
-    const local = valid(get(this.key)) || valid(get(this.key + '.bak')) || previous,
+    const primary = valid(get(this.key)), backup = valid(get(this.key + '.bak'));
+    const local = primary || backup || previous,
       remote = valid(parse(this.net.remote));
-    // Campaign progress never rolls back. Break ties by the last write.
+    // Merge only the monotonic historical record, not balances.
+    if (local && remote) local.bestKills = remote.bestKills = Math.max(local.bestKills || 0, remote.bestKills || 0, local.kills, remote.kills);
+    // Preserve the cloud-confirmed purchase ledger when snapshots disagree.
+    if (local && remote) {
+      const a = new Set(local.tokens), b = new Set(remote.tokens);
+      if (a.size !== b.size || [...a].some(token => !b.has(token))) {
+        // Do not merge coin balances or token lists: pending local purchases
+        // must be replayed by the SDK against the confirmed cloud snapshot.
+        console.warn('Purchase ledger conflict; retaining cloud economy');
+        // A newer explicit campaign restart is independent of payment history.
+        if ((local.runEpoch || 0) > (remote.runEpoch || 0)) {
+          for (const key of ['kills', 'hp', 'hero', 'remainder', 'runEpoch']) remote[key] = local[key];
+          remote.stamp = Math.max(local.stamp, remote.stamp);
+        }
+        return remote;
+      }
+      for (const key of ['noAds', 'noReload', 'superPack', 'hasHerobrine']) {
+        if (local[key] || remote[key]) local[key] = remote[key] = true;
+      }
+      if (local.superPack || remote.superPack) {
+        for (const state of [local, remote]) {
+          state.noAds = state.hasHerobrine = true;
+          if (!state.owned.includes('magnet')) state.owned.push('magnet');
+        }
+      }
+    }
+    // Explicit restarts and revivals supersede older campaign snapshots.
+    if (local && remote && (local.runEpoch || 0) !== (remote.runEpoch || 0))
+      return (local.runEpoch || 0) > (remote.runEpoch || 0) ? local : remote;
+    if (local && remote && local.kills === remote.kills && local.hp === remote.hp && local.hero !== remote.hero)
+      return remote.stamp > local.stamp ? remote : local;
     if (local && remote && remote.kills !== local.kills) return remote.kills > local.kills ? remote : local;
     if (local && remote && local.kills === remote.kills && local.hp !== remote.hp)
       return local.hp < remote.hp ? local : remote;
@@ -1023,9 +1074,16 @@ class SaveManager {
         } catch {}
     }
     this.migrated = !!old;
+    // Never overwrite an unreadable existing profile with a fresh one.
+    const unreadable = [this.key, this.key + ".bak"].some(key => {
+      try { return localStorage.getItem(key) !== null; } catch { return false; }
+    }) || this.net.remote != null;
+    this.recoveryBlocked = !old && unreadable;
+    if (this.recoveryBlocked) console.error("Save recovery required; writes disabled");
     return old || fresh();
   }
   write(s, cloud = false) {
+    if (this.recoveryBlocked || !valid(JSON.parse(JSON.stringify(s)))) return Promise.resolve(false);
     const before = s.stamp;
     s.stamp = 0;
     const digest = JSON.stringify(s);
@@ -1343,12 +1401,12 @@ class MonsterPhysics {
         piece.vx = -Math.abs(piece.vx) * 0.52;
       }
     }
-    this.pieces = this.pieces.filter((p) => p.life > 0 && p.bounces < 7);
+    { const items = this.pieces; let n = 0; for (const p of items) if (p.life > 0 && p.bounces < 7) items[n++] = p; items.length = n; }
     for (const wave of this.waves) {
       wave.ttl -= dt;
       wave.r = wave.radius * (1 - wave.ttl / wave.max);
     }
-    this.waves = this.waves.filter((w) => w.ttl > 0);
+    { const items = this.waves; let n = 0; for (const w of items) if (w.ttl > 0) items[n++] = w; items.length = n; }
     for (const s of this.smoke) {
       s.ttl -= dt;
       s.x += s.vx * dt;
@@ -1357,9 +1415,9 @@ class MonsterPhysics {
       s.vy -= 20 * dt;
       s.r += dt * (s.trail ? 22 : 12);
     }
-    this.smoke = this.smoke.filter((s) => s.ttl > 0);
+    { const items = this.smoke; let n = 0; for (const s of items) if (s.ttl > 0) items[n++] = s; items.length = n; }
     for (const b of this.blasts) b.ttl -= dt;
-    this.blasts = this.blasts.filter((b) => b.ttl > 0);
+    { const items = this.blasts; let n = 0; for (const b of items) if (b.ttl > 0) items[n++] = b; items.length = n; }
     for (const k of this.shrapnel) {
       k.life -= dt;
       k.x += k.vx * dt;
@@ -1368,7 +1426,7 @@ class MonsterPhysics {
       k.vy += 480 * dt;
       k.rot += k.rv * dt;
     }
-    this.shrapnel = this.shrapnel.filter((k) => k.life > 0);
+    { const items = this.shrapnel; let n = 0; for (const k of items) if (k.life > 0) items[n++] = k; items.length = n; }
   }
   draw(c) {
     c.save();
@@ -1778,10 +1836,10 @@ class WeaponSystem {
         this.attack = this.nextDelay() + this.delay;
         this.delay = 0;
         if (s.hero <= 0) {
-          s.hero = 100;
-          this.stun = 1.6;
-
+          s.hero = 0;
+          this.release();
           this.audio.stopLoops();
+          return;
         }
       }
       if (this.time >= this.idleAt) {
@@ -2308,7 +2366,7 @@ const specs = {
   firework: ['firework', 210, .94, .45],
   bottles: ['bottles', 155, .94, .45],
   rpg: ['rpg', 310, .94, .45],
-  portal: ['portal', 210, .94, .45],
+  portal: ['portal', 137, .94, .45],
   acid: ['acid', 210, .94, .45],
   airstrike: ['airstrike', 210, .94, .45],
 
@@ -2616,13 +2674,38 @@ class SceneRenderer {
   specialImpact(id, x, y, bullet = null) {
     if (id === 'thunder') {
       const scale = Math.max(.1, this.view.scale), box = this.monsterRect;
-      for (const side of [-1,0,1]) {
-        const endX = side ? Math.max(box.x, Math.min(box.x+box.width, x+side*135*scale)) : x;
-        const endY = side ? Math.max(box.y, Math.min(box.y+box.height, y+25*scale)) : y;
-        const startX = endX+side*170*scale;
-        const points = Array.from({length:12}, (_,i) => {
-          const t=i/11;
-          return [startX+(endX-startX)*t+(i>0&&i<11?(Math.random()-.5)*56*scale:0), 15*scale+(endY-15*scale)*t];
+      // Sample actual opaque pixels in world coordinates, including the current pose.
+      const pose = this.collisionPose;
+      const cx = pose?.safeX ?? box.x + box.width/2;
+      const cy = pose?.safeY ?? box.y + box.height/2;
+      const reach = Math.hypot(box.width, box.height)*.6;
+      const step = Math.max(2, reach/48), candidates = [];
+      for (let py=cy-reach; py<=cy+reach; py+=step)
+        for (let px=cx-reach; px<=cx+reach; px+=step)
+          if (this.opaqueAt(px,py)) candidates.push({x:px,y:py});
+      if (this.opaqueAt(x,y)) candidates.push({x,y});
+      if (!candidates.length) return;
+      const used = [];
+      for (const side of [0,-1,1]) {
+        const tx=x+side*135*scale+(Math.random()-.5)*100*scale;
+        const ty=y+(side?25*scale:0)+(Math.random()-.5)*110*scale;
+        let best=null, score=Infinity;
+        for (const p of candidates) {
+          const distance=Math.hypot(p.x-tx,p.y-ty);
+          const crowd=used.reduce((sum,q)=>sum+Math.max(0,40*scale-Math.hypot(p.x-q.x,p.y-q.y))*4,0);
+          const rank=distance+crowd+(used.includes(p)?1e6:0);
+          if(rank<score){best=p;score=rank;}
+        }
+        used.push(best);
+        const endX=best.x, endY=best.y;
+        const startX=endX+(side*170+(Math.random()-.5)*130)*scale;
+        const startY=15*scale;
+        const segments=9+Math.floor(Math.random()*7);
+        const points=Array.from({length:segments+1},(_,i)=>{
+          const t=i/segments;
+          if(i===segments) return [endX,endY];
+          const bend=i===0?0:(Math.random()-.5)*80*scale;
+          return [startX+(endX-startX)*t+bend,startY+(endY-startY)*t];
         });
         this.specialFx.push({id:'thunderBolt',x:endX,y:endY,points,life:.24,max:.24,scale,vx:0,vy:0});
       }
@@ -2724,7 +2807,7 @@ class SceneRenderer {
       p.vy += (p.id === 'bottles' ? 800*this.view.scale : 150) * dt;
       if(p.id === 'bottles') p.rot += p.spin*dt;
     }
-    this.specialFx = this.specialFx.filter((p) => p.life > 0);
+    { const items = this.specialFx; let n = 0; for (const p of items) if (p.life > 0) items[n++] = p; items.length = n; }
     this.hurt = Math.max(0, (this.hurt || 0) - dt);
     this.time += dt;
     this.physics.update(dt, this.width, this.height, this.floor || this.height * 0.78);
@@ -2734,7 +2817,7 @@ class SceneRenderer {
       f.life -= dt;
       f.y -= dt * 80;
     }
-    this.floating = this.floating.filter((f) => f.life > 0);
+    { const items = this.floating; let n = 0; for (const f of items) if (f.life > 0) items[n++] = f; items.length = n; }
   }
   render(state) {
     const c = this.ctx,
@@ -2974,13 +3057,36 @@ class SceneRenderer {
     // Portal rendering must use a clamp in the renderer scope.
     const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
     for (const f of this.weaponSystem?.portalFields || []) {
-      const k=clamp(f.age/.28,0,1)*clamp((6.15-f.age)/.85,0,1), rad=(74+500*k)*f.scale;
-      if(k<=0) continue;
-      c.save(); c.translate(f.x,f.y); c.globalAlpha=k; c.globalCompositeOperation='screen';
-      const glow=c.createRadialGradient(0,0,0,0,0,Math.max(1,rad));
-      glow.addColorStop(0,'rgba(100,30,190,.65)'); glow.addColorStop(.45,'rgba(145,45,255,.25)'); glow.addColorStop(1,'rgba(100,30,190,0)');
+      const k=clamp(f.age/.28,0,1)*clamp((6.15-f.age)/.85,0,1), rad=(37+250*k)*f.scale;
+      if(k<=0 || !Number.isFinite(rad) || rad<=0) continue;
+      c.save(); c.translate(f.x,f.y); c.globalAlpha=k; c.globalCompositeOperation='source-over';
+      const glow=c.createRadialGradient(0,0,0,0,0,rad);
+      glow.addColorStop(0,'rgba(3,0,10,.98)');
+      glow.addColorStop(.20,'rgba(18,4,34,.92)');
+      glow.addColorStop(.38,'rgba(100,30,180,.52)');
+      glow.addColorStop(.55,'rgba(72,23,116,.22)');
+      glow.addColorStop(1,'rgba(90,38,140,0)');
       c.fillStyle=glow; c.beginPath(); c.arc(0,0,rad,0,TAU); c.fill();
-      for(let j=0;j<5;j++) { c.strokeStyle=j%2?'#e6aaff':'#963cff'; c.lineWidth=Math.max(1,4*f.scale); c.beginPath(); c.ellipse(0,0,rad*(.18+j*.15),rad*(.12+j*.10),f.age*(1+j*.2)+j,0,Math.PI*1.65); c.stroke(); }
+      c.globalCompositeOperation='screen';
+      for(let j=0;j<2;j++) {
+        c.strokeStyle=j?'rgba(224,175,255,.75)':'rgba(181,92,255,.65)';
+        c.lineWidth=Math.max(1,(2.5+j)*f.scale);
+        c.beginPath(); c.ellipse(0,0,rad*(j?.43:.58),rad*(j?.12:.20),f.age*(j?.55:-.32)+j,0,TAU); c.stroke();
+      }
+      // Deterministic particle phases avoid flicker and per-frame allocations.
+      c.fillStyle='#c17bff';
+      for(let j=0;j<60;j++) {
+        const phase=(j*.61803398875+f.age*(.20+(j%5)*.035))%1;
+        const r=rad*(.14+.82*(1-phase));
+        const a=j*2.39996323+f.age*(1.1+(j%7)*.23)+phase*2;
+        c.globalAlpha=k*Math.sin(Math.PI*phase)*.75;
+        c.beginPath(); c.arc(Math.cos(a)*r,Math.sin(a)*r*.72,Math.max(.5,(.75+(j%4)*.35)*f.scale),0,TAU); c.fill();
+      }
+      c.globalAlpha=k; c.globalCompositeOperation='source-over';
+      const core=c.createRadialGradient(0,0,0,0,0,rad*.23);
+      core.addColorStop(0,'#030008'); core.addColorStop(.65,'#080012');
+      core.addColorStop(.82,'rgba(157,65,255,.85)'); core.addColorStop(1,'rgba(157,65,255,0)');
+      c.fillStyle=core; c.beginPath(); c.arc(0,0,rad*.23,0,TAU); c.fill();
       c.restore();
     }
     for (const p of this.specialFx) {
@@ -3605,6 +3711,11 @@ class UI {
             : net.sdk
               ? 'Рейтинг временно недоступен.'
               : 'Общий рейтинг доступен в Яндекс Играх.';
+        if (net.auth && data?.userRank > 0) {
+          const rank = document.createElement('p');
+          rank.textContent = 'Ваше место: ' + fmt(data.userRank);
+          list.append(rank);
+        }
         for (const entry of data?.entries || []) {
           const row = document.createElement('div');
           row.className = 'row' + (entry.rank <= 3 ? ' podium' : '');
@@ -3620,12 +3731,12 @@ class UI {
       });
     } else if (tab === 'store') {
       const offers = [
-        ['mvm3_coins_1500','1 500 монет','coins-small',9],
-        ['mvm3_coins_5000','5 000 монет','coins-medium',29],
-        ['mvm3_coins_10000','10 000 монет','coins-large',69],
-        ['mvm3_no_ads','Без рекламы навсегда','no-ads',49],
-        ['mvm3_superpack','Супернабор','',99],
-        ['mvm3_no_reload','Без перезарядки — всё оружие','infinity',19]
+        ['coins1500','1 500 монет','coins-small',9],
+        ['coins5000','5 000 монет','coins-medium',29],
+        ['coins10000','10 000 монет','coins-large',69],
+        ['noads','Без рекламы навсегда','no-ads',49],
+        [s.noAds && !s.superPack ? 'superupgrade' : 'superpack','Супернабор','',s.noAds && !s.superPack ? 50 : 99],
+        ['noreload','Всё оружие','infinity',19]
       ];
       const img = (path) => `<img src="${asset(path)}" alt="">`;
       const storeImg = (name) => img('assets/store/'+name+'.webp');
@@ -3633,7 +3744,7 @@ class UI {
         const product = net.catalog.find(p=>p.id===id);
         const owned = i===3 ? s.noAds : i===4 ? s.superPack : i===5 ? s.noReload : false;
         const art = i===4 ? '<div class="bundle-items"><div>'+img('assets/monsters/herobrine.webp')+'<small>Херобрин</small></div><strong>+</strong><div>'+storeImg('magnet')+'<small>Магнитная пушка</small></div><strong>+</strong><div>'+storeImg('no-ads')+'<small>Без рекламы навсегда</small></div></div>' : '<div class="art donation-art">'+(i===5?img('assets/special/minigun.webp'):'')+storeImg(icon)+'</div>';
-        return `<article class="tile donation-card ${i===4?'donation-bundle':''} ${i===5?'donation-reload':''}"><b>${name}</b>${art}<button class="gold" ${product&&!owned?'data-pay="'+id+'"':'disabled'}>${owned?'Куплено':product?fmt(Number(product.price))+' Я':price+' Я'}</button></article>`;
+        return `<article class="tile donation-card ${i===4?'donation-bundle':''} ${i===5?'donation-reload':''}"><b>${name}${i===5?'<br>Без перезарядки':''}</b>${art}<button class="gold" ${product&&!owned?'data-pay="'+id+'"':'disabled'}>${owned?'Куплено':product?String(product.price).replace(/[&<>]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch])):'Недоступно'}</button></article>`;
       }).join('')+'</div>';
       if (net.sdk?.adv?.showRewardedVideo)
         html +=
@@ -3672,7 +3783,7 @@ return {UI,$};})();
 const m20=(()=>{
 const board = 'mvm_points_v3';
 const cloudKey = 'mvm3_progress';
-const products = { mvm3_coins_250: 250, mvm3_coins_1500: 1500, mvm3_coins_5000: 5000, mvm3_coins_10000: 10000, mvm3_no_ads: 0, mvm3_superpack: 0, mvm3_no_reload: 0 };
+const products = { coins1500: 1500, coins5000: 5000, coins10000: 10000, noads: 0, superpack: 0, superupgrade: 0, noreload: 0, mvm3_coins_250: 250, mvm3_coins_1500: 1500, mvm3_coins_5000: 5000, mvm3_coins_10000: 10000, mvm3_no_ads: 0, mvm3_superpack: 0, mvm3_no_reload: 0 };
 
 return {board,cloudKey,products};})();
 const m19=(()=>{
@@ -3725,8 +3836,10 @@ class YandexServices {
     } catch {}
   }
   ready() {
+    if (this.readySent || !this.sdk?.features?.LoadingAPI?.ready) return;
     try {
-      this.sdk?.features?.LoadingAPI?.ready();
+      this.sdk.features.LoadingAPI.ready();
+      this.readySent = true;
     } catch {}
   }
   gameplay(on) {
@@ -3791,15 +3904,31 @@ class YandexServices {
     if (!this.cloud || !this.auth || !this.sdk?.getPayments) return;
     try {
       this.pay = await limit(this.sdk.getPayments({ signed: false }));
-      const pending = await limit(this.pay.getPurchases());
-      for (const p of pending) if (Object.hasOwn(products, p.productID)) await this.grant(s, save, p);
+      // Recovery failures must not prevent the catalog from loading.
+      if (!this.busy) {
+        this.busy = true;
+        try {
+          const pending = await limit(this.pay.getPurchases());
+          const seen = new Set();
+          for (const p of Array.isArray(pending) ? pending : []) {
+            if (!p || !Object.hasOwn(products, p.productID) ||
+                typeof p.purchaseToken !== 'string' || !p.purchaseToken || seen.has(p.purchaseToken)) continue;
+            seen.add(p.purchaseToken);
+            try { await this.grant(s, save, p); } catch (error) {
+              console.warn('Purchase recovery failed; will retry on next store initialization');
+            }
+          }
+        } catch (error) {
+          console.warn('Purchase list unavailable; will retry on next store initialization');
+        } finally { this.busy = false; }
+      }
       const list = await limit(this.pay.getCatalog());
       this.catalog = list
-        .filter((p) => Object.hasOwn(products, p.id) && p.priceValue)
+        .filter((p) => Object.hasOwn(products, p.id) && typeof p.price === 'string' && p.price.trim())
         .map((p) => ({
           id: p.id,
           amount: products[p.id],
-          price: p.priceValue,
+          price: p.price,
           icon: p.getPriceCurrencyImage?.('small'),
         }));
     } catch {}
@@ -3811,22 +3940,25 @@ class YandexServices {
     if (!s.tokens.includes(token)) {
       s.tokens.push(token);
       s.coins += products[p.productID];
-      if (p.productID === "mvm3_no_ads") s.noAds = true;
-      if (p.productID === "mvm3_no_reload") s.noReload = true;
-      if (p.productID === "mvm3_superpack") {
+      if ((p.productID === "mvm3_no_ads" || p.productID === "noads")) s.noAds = true;
+      if ((p.productID === "mvm3_no_reload" || p.productID === "noreload")) s.noReload = true;
+      if ((p.productID === "mvm3_superpack" || p.productID === "superpack" || p.productID === "superupgrade")) {
         s.superPack = s.noAds = s.hasHerobrine = true;
         if (!s.owned.includes("magnet")) s.owned.push("magnet");
       }
     }
-    if (!(await limit(save.write(s, true), 10000))) return false;
+    // Never consume an unconfirmed purchase, including after a timeout.
+    if (!this.cloud || !(await limit(save.write(s, true), 10000))) return false;
     await limit(this.pay.consumePurchase(token), 10000);
     return true;
   }
   async buy(id, s, save) {
-    if (!this.catalog.some((p) => p.id === id) || this.busy || (id==='mvm3_no_ads' && s.noAds) || (id==='mvm3_no_reload' && s.noReload) || (id==='mvm3_superpack' && s.superPack)) return false;
+    if (!this.catalog.some((p) => p.id === id) || this.busy || ((id==='mvm3_no_ads' || id==='noads') && s.noAds) || ((id==='mvm3_no_reload' || id==='noreload') && s.noReload) || ((id==='mvm3_superpack' || id==='superpack' || id==='superupgrade') && s.superPack) || (id==='superupgrade' && !s.noAds) || (id==='superpack' && s.noAds)) return false;
     this.busy = true;
     try {
-      return await this.grant(s, save, await this.pay.purchase({ id }));
+      const purchase = await this.pay.purchase({ id });
+      if (!purchase || purchase.productID !== id || !purchase.purchaseToken) return false;
+      return await this.grant(s, save, purchase);
     } catch {
       return false;
     } finally {
@@ -3903,7 +4035,7 @@ const g = { net, assets, audio, save, busy: true, paused: true, pause, exit: () 
 const ui = new UI(g),
   sys = (g.sys = render.weaponSystem = new WeaponSystem(render, audio, killed));
 function pause() {
-  const paused = !!(g.busy || net.paused || blurred || document.hidden || ui.tab);
+  const paused = !!(!g.started || g.busy || g.defeated || g.s?.hero <= 0 || net.paused || blurred || document.hidden || ui.tab);
   if (paused) {
     pointers.clear();
     sys.release();
@@ -4048,8 +4180,111 @@ function power() {
   ui.draw();
   if (ui.tab) ui.open(ui.tab);
 }
+function showDefeat() {
+  if (g.defeated || !g.s || g.s.practice) return;
+  g.defeated = true;
+  pause();
+  ui.draw();
+  const dialog = document.createElement('dialog');
+  dialog.id = 'defeat-dialog';
+  dialog.setAttribute('aria-labelledby', 'defeat-title');
+  dialog.innerHTML = `<h2 id="defeat-title">ВЫ ПРОИГРАЛИ!</h2>
+    <button id="defeat-revive" disabled>Продолжить за рекламу</button>
+    <button id="defeat-restart">Начать с первого уровня</button>
+    <p>Ваши покупки, монеты и улучшения сохранятся</p>`;
+  const revive = dialog.querySelector('#defeat-revive');
+  const restart = dialog.querySelector('#defeat-restart');
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  dialog.append(status);
+  const available = typeof net.sdk?.adv?.showRewardedVideo === 'function';
+  revive.disabled = !available;
+  if (!available) status.textContent = 'Реклама сейчас недоступна';
+  let pending = false;
+  revive.addEventListener('click', () => {
+    if (pending || !g.defeated || !available) return;
+    pending = true;
+    revive.disabled = true;
+    restart.disabled = true;
+    status.textContent = 'Загрузка рекламы…';
+    const state = g.s;
+    const finish = rewarded => {
+      if (!pending) return;
+      pending = false;
+      if (!g.defeated || g.s !== state || !dialog.isConnected) return;
+      if (!rewarded) {
+        revive.disabled = false;
+        restart.disabled = false;
+        status.textContent = 'Награда не получена. Попробуйте ещё раз.';
+        return;
+      }
+      state.hero = 100;
+      g.defeated = false;
+      dialog.close();
+      dialog.remove();
+      persist();
+      ui.draw();
+      pause();
+    };
+    try { net.reward(() => {}, finish); }
+    catch { finish(false); }
+  });
+  restart.addEventListener('click', async () => {
+    if (pending || !g.defeated || g.busy || g.s !== g.main) return;
+    pending = true;
+    restart.disabled = revive.disabled = true;
+    const state = g.main;
+    const previous = { kills: state.kills, hp: state.hp, hero: state.hero, remainder: state.remainder, runEpoch: state.runEpoch || 0 };
+    g.busy = true;
+    ++switchToken;
+    try {
+      state.bestKills = Math.max(state.bestKills || 0, state.kills);
+      Object.assign(state, { kills: 0, hp: maxHP(0), hero: 100, remainder: 0, runEpoch: Math.max((state.runEpoch || 0) + 1, state.stamp + 1, net.now()) });
+      await loadStage();
+      g.defeated = false;
+      dialog.close();
+      dialog.remove();
+      persist();
+    } catch (error) {
+      Object.assign(state, previous);
+      status.textContent = 'Не удалось загрузить первый уровень. Попробуйте ещё раз.';
+      console.warn('Restart failed', error);
+      restart.disabled = false;
+      revive.disabled = !available;
+    } finally {
+      pending = false;
+      g.busy = false;
+      pause();
+    }
+  });
+  dialog.addEventListener('cancel', e => e.preventDefault());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+const diagnostics = (() => {
+  if (new URLSearchParams(location.search).get('debug') !== '1') return null;
+  let frames = 0, since = performance.now(), fps = 0, errors = 0;
+  const panel = document.createElement('pre');
+  panel.setAttribute('aria-hidden', 'true');
+  panel.style.cssText = 'position:fixed;top:4px;left:4px;z-index:9999;pointer-events:none;background:#111d;color:#fff;padding:6px;margin:0;font:11px monospace;white-space:pre-wrap;max-width:95vw';
+  document.body.append(panel);
+  window.addEventListener('error', () => errors++);
+  window.addEventListener('unhandledrejection', () => errors++);
+  return t => {
+    frames++;
+    if (t - since < 1000) return;
+    fps = Math.round(frames * 1000 / (t - since)); frames = 0; since = t;
+    panel.textContent = `DEBUG | FPS ${fps} | errors ${errors}\n` +
+      `paused ${g.paused} | busy ${g.busy} | defeated ${!!g.defeated}\n` +
+      `particles ${render.particles.length} | effects ${render.specialFx.length} | bullets ${sys.bullets.length}\n` +
+      `audio nodes ${audio.nodes.size} | SDK ${!!net.sdk} | cloud ${!!net.cloud}\n` +
+      `save blocked ${!!save.recoveryBlocked} | canvas ${canvas.width}x${canvas.height}`;
+  };
+})();
 function tick(t) {
   requestAnimationFrame(tick);
+  if (diagnostics) diagnostics(t);
+  if (g.started && !g.busy && !net.paused && !blurred && !document.hidden && g.s && !g.s.practice && g.s.hero <= 0) { showDefeat(); return; }
   if (g.paused || transition < 0) {
     last = 0;
     return;
@@ -4076,6 +4311,7 @@ function tick(t) {
         return;
       }
     } else sys.update(step);
+    if (!g.s.practice && g.s.hero <= 0) { showDefeat(); return; }
     render.update(step);
   }
   audio.warning(sys.alertTime);
@@ -4093,7 +4329,7 @@ function wire() {
   document.addEventListener(
     'pointerdown',
     () => {
-      if (!net.paused && !document.hidden) audio.unlock();
+      if (g.started && !g.busy && !g.defeated && !net.paused && !blurred && !document.hidden) audio.unlock();
     },
     { capture: true },
   );
@@ -4119,7 +4355,7 @@ function wire() {
   canvas.onpointerup = e => endPointer(e, false);
   canvas.onpointercancel = canvas.onlostpointercapture = e => endPointer(e, true);
   window.onkeydown = (e) => {
-    if (e.repeat || g.busy || net.paused) return;
+    if (e.repeat || !g.started || g.busy || g.defeated || net.paused || blurred || document.hidden) return;
     audio.unlock();
     if (e.key === 'Escape') {
       ui.tab ? ui.close() : ui.open('menu');
@@ -4130,7 +4366,7 @@ function wire() {
     if (/^[1-9]$/.test(e.key)) choose(WEAPONS[Number(e.key) - 1].id);
   };
   document.onclick = async (e) => {
-    if (g.busy || net.paused) return;
+    if (!g.started || g.busy || g.defeated || net.paused || blurred || document.hidden) return;
     const b = e.target.closest('button');
     if (e.target === $('shade')) return ui.close();
     if (!b || b.disabled || (ui.tab && !$('shade').contains(b))) return;
@@ -4221,6 +4457,7 @@ function wire() {
   };
 }
 async function boot() {
+  const fontsReady = Promise.race([document.fonts?.ready || Promise.resolve(), new Promise(r => setTimeout(r, 2000))]);
   preload(0);
   assets.loadWeapon('tap');
   $('splash').querySelector('span').textContent = 'Подключаем сервисы…';
@@ -4231,12 +4468,11 @@ async function boot() {
   $('splash').querySelector('span').textContent = 'Загружаем сцену…';
 
   today(g.main, day(net.now()));
-  await Promise.all([loadStage(), Promise.race([document.fonts?.ready || Promise.resolve(), new Promise(r => setTimeout(r, 2000))])]);
+  await Promise.all([loadStage(), fontsReady]);
   render.resize();
   persist(false);
   wire();
   $('splash').hidden = true;
-  net.ready();
   g.started = true;
   g.startedAt = Date.now();
   setTimeout(() => {
@@ -4245,8 +4481,9 @@ async function boot() {
     audio.warm(g.s.equipped);
   }, 80);
   g.busy = false;
-  pause();
   requestAnimationFrame(tick);
+  net.ready();
+  pause();
   if (save.migrated) ui.toast('Прогресс перенесён');
   else if (net.sdk && !net.cloud) ui.toast('Облако недоступно. Играем локально');
   net.submit(score(g.main));

@@ -2128,3 +2128,52 @@ button.selected:not(:disabled),
 #panel[data-page="store"] #content > .row {
   flex: 0 0 auto;
 }
+
+/* 3.5.17: premium superpack, scoped to the donation bundle only. */
+#panel .donation-grid .donation-card.donation-bundle {
+  background: linear-gradient(180deg, #a65b27 0%, #824019 55%, #663014 100%);
+  color: #fff;
+  border-color: #65300f;
+  box-shadow: 0 .25em 0 #51260e;
+}
+#panel .donation-grid .donation-bundle > b,
+#panel .donation-grid .donation-bundle .bundle-items small,
+#panel .donation-grid .donation-bundle .bundle-items strong {
+  color: #fff;
+  text-shadow: 0 1px 2px #51260e;
+}
+#panel .donation-grid .donation-bundle > button.gold:not(:disabled) {
+  background: linear-gradient(180deg, #ffe17b, #ffb83d);
+  color: #4c2916;
+  border-color: #85451b;
+  text-shadow: none;
+}
+
+#defeat-dialog { box-sizing:border-box; width:min(90vw, 440px); max-height:90vh; overflow:auto; background:#f3e3bf; color:#684727; border:3px solid #98632d; border-radius:16px; padding:24px; text-align:center; }
+#defeat-dialog::backdrop { background:rgba(0,0,0,.72); }
+#defeat-dialog h2 { color:#8f3024; margin:0 0 20px; }
+#defeat-dialog button { display:block; width:100%; margin:12px 0; padding:14px; border:1px solid #98632d; border-radius:8px; background:#e8b341; color:#573618; font:inherit; font-weight:bold; }
+#defeat-dialog #defeat-restart { background:#87542c; color:white; }
+#defeat-dialog p { font-size:.9em; }
+
+/* 3.5.17: keep modal controls reachable on narrow and short viewports. */
+#panel, #defeat-dialog { box-sizing: border-box; }
+#panel { max-width: calc(100vw - 12px); max-height: 95vh; max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); }
+#panel #content { min-width: 0; min-height: 0; overscroll-behavior: contain; }
+#leaders .row { grid-template-columns: 2em minmax(0, 1fr) max-content; }
+#leaders .row > * { min-width: 0; overflow-wrap: anywhere; }
+#defeat-dialog { max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); padding: clamp(12px, 4vw, 24px); overscroll-behavior: contain; }
+#defeat-dialog button { min-height: 44px; white-space: normal; overflow-wrap: anywhere; touch-action: manipulation; }
+@media (max-width: 480px) {
+  #panel[data-page="store"] .donation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  #panel .donation-grid .donation-bundle { grid-column: 1 / -1; min-height: 155px; }
+  #panel .donation-grid .donation-card:not(.donation-bundle) { min-height: 145px; }
+  #panel .donation-grid .donation-card > button { min-height: 36px; }
+  #panel .donation-grid .bundle-items > div { min-width: 0; }
+  #panel .donation-grid .bundle-items small { overflow-wrap: anywhere; }
+}
+@media (max-height: 400px) {
+  #defeat-dialog h2 { margin-bottom: 8px; }
+  #defeat-dialog button { margin: 6px 0; padding: 8px; }
+  #defeat-dialog p { margin: 6px 0; }
+}
