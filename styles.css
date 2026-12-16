@@ -2044,3 +2044,63 @@ html {
 .donation-grid .bundle-items small {font-size:clamp(9px,1.5vw,13px);line-height:1.15}
 .donation-grid .tile b {font-size:clamp(10px,2vw,17px);overflow-wrap:anywhere}
 .donation-grid .tile button {width:100%;margin-top:auto}
+
+/* 3.5.14: center the exclusive monster on the final row. */
+#panel .book > button[data-practice="25"] { grid-column: 3; grid-row: 6; }
+@media (max-width: 640px) {
+  #panel .book > button[data-practice="25"] { grid-column: 2; grid-row: 10; }
+}
+@media (max-height: 500px) and (min-width: 530px) {
+  #panel .book > button[data-practice="25"] { grid-column: 3; grid-row: 6; }
+}
+
+/* 3.5.14: premium monster card, including its unpurchased state. */
+#panel .book > button.premium-monster,
+#panel .book > button.premium-monster:disabled {
+  background: linear-gradient(180deg, #ffe17b 0%, #ffc04a 52%, #f49a24 100%);
+  color: #4c2916;
+  border-color: #85451b;
+  box-shadow: 0 .25em 0 #a75b19;
+  opacity: 1;
+  filter: none;
+}
+#panel .book > button.premium-monster img,
+#panel .book > button.premium-monster:disabled img {
+  filter: none;
+  opacity: 1;
+}
+
+/* 3.5.14: unlocked nuke reward title. */
+#panel .reward.won b { font-size: clamp(18px, 3vw, 28px); line-height: 1.15; }
+
+/* 3.5.14: identical donation row heights, independent of bundle width. */
+#panel .donation-grid { container-type: inline-size; grid-auto-rows: max(132px, calc((100cqw - 24px) / 4)); }
+#panel .donation-grid .donation-card { aspect-ratio: auto; height: 100%; min-height: 0; box-sizing: border-box; }
+#panel .donation-grid .donation-card > b { flex: 0 0 auto; }
+#panel .donation-grid .donation-art,
+#panel .donation-grid .bundle-items { flex: 1 1 0; min-height: 0; height: auto; }
+#panel .donation-grid .bundle-items > div { height: 100%; min-height: 0; justify-content: center; }
+#panel .donation-grid .bundle-items img { flex: 1 1 0; min-height: 0; height: 0; }
+#panel .donation-grid .bundle-items small { flex: 0 0 auto; margin-bottom: 0; text-align: center; }
+#panel .donation-grid .donation-card > button { flex: 0 0 auto; height: clamp(26px, 5vw, 42px); margin-top: 0; }
+
+/* 3.5.14: nuke UI only; falling bomb sprite remains unchanged. */
+#ammo.nuke-hud {
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+}
+#ammo.nuke-hud #held {
+  display: block;
+  width: 5.5rem;
+  height: 5.2rem;
+  object-fit: contain;
+  transform: rotate(180deg) scale(1.35);
+  justify-self: center;
+}
+#ammo.nuke-hud #load,
+#ammo.nuke-hud svg { display: none; }
+#ammo.nuke-hud #stat { font-size: 2rem; font-weight: 900; }
+#dock [data-equip='nuke'] img,
+#card-nuke .art img,
+.reward img[src$='/nuke.webp'] {
+  transform: rotate(180deg) scale(1.35);
+}
