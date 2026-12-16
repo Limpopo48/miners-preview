@@ -4226,7 +4226,7 @@ async function boot() {
   $('splash').querySelector('span').textContent = 'Подключаем сервисы…';
   await net.init(pause);
   $('splash').querySelector('span').textContent = 'Загружаем сохранение…';
-  g.s = g.main = unlock(await save.load());
+  g.s = g.main = m8.unlock(await save.load());
   audio.enabled = g.main.sound = true;
   $('splash').querySelector('span').textContent = 'Загружаем сцену…';
 
