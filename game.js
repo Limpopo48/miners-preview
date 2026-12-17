@@ -413,12 +413,31 @@ class AudioBus {
     try {
       const ctx = (this.ctx = new AudioContext());
       this.mix = ctx.createDynamicsCompressor();
-      this.mix.threshold.value = -10;
-      this.mix.knee.value = 9;
-      this.mix.ratio.value = 5;
-      this.mix.attack.value = 0.004;
-      this.mix.release.value = 0.14;
-      this.mix.connect(ctx.destination);
+      this.mix.threshold.value = -16;
+      this.mix.knee.value = 8;
+      this.mix.ratio.value = 4;
+      this.mix.attack.value = 0.003;
+      this.mix.release.value = 0.18;
+      this.channels = {};
+      for (const [key, level] of Object.entries({weapon: .9, explosion: .82, voice: .85, ui: .8, loop: .72, portal: .85})) {
+        const bus = ctx.createGain();
+        bus.gain.value = level;
+        bus.connect(this.mix);
+        this.channels[key] = bus;
+      }
+      // A soft knee followed by a hard sample ceiling; not a true-peak limiter.
+      const limiter = ctx.createWaveShaper();
+      const curve = new Float32Array(65537);
+      const ceiling = Math.pow(10, -2 / 20), knee = .65;
+      for (let i = 0; i < curve.length; i++) {
+        const x = 2 * i / (curve.length - 1) - 1, a = Math.abs(x);
+        curve[i] = Math.sign(x) * (a <= knee ? a : knee + (ceiling - knee) * Math.tanh((a - knee) / (ceiling - knee)));
+      }
+      limiter.curve = curve;
+      limiter.oversample = '4x';
+      this.mix.connect(limiter);
+      limiter.connect(ctx.destination);
+      this.limiter = limiter;
       if (this.death) this.load(this.death);
       for (const id of ['alert', 'tap', 'burst', 'buy', 'reload', 'menuClick', 'weaponPickup']) this.load(id);
     } catch {}
@@ -474,6 +493,7 @@ class AudioBus {
     this.warning(null);
     const n = ctx.createBufferSource();
     n.buffer = buffer;
+    if (!this.admit('alert')) return;
     this.track(n, 'alert', 0.54);
     this.alertNode = n;
     this.alertStart = ctx.currentTime - seconds;
@@ -539,37 +559,51 @@ class AudioBus {
       else if (id !== 'railgun') this.pulse('fallback', 0.08);
     });
   }
+  priority(key, loop = false) {
+    if (['nukeBoom', 'nuke', 'alert', 'burst'].includes(key)) return 4;
+    if (isVoice(key) || key.endsWith('Boom') || loop) return 3;
+    if (['menuClick', 'weaponPickup', 'buy', 'reload'].includes(key)) return 2;
+    return key === 'tesla' || key === 'fallback' || key.startsWith('ric') ? 0 : 1;
+  }
+  admit(key, loop = false) {
+    const active = [...this.nodes].filter(n => !n.ending);
+    const priority = this.priority(key, loop);
+    const same = active.filter(n => n.key === key);
+    const limit = loop || ['nuke', 'nukeBoom', 'alert'].includes(key) ? 1 : key === 'tesla' ? 3 : 4;
+    if (same.length >= limit) return false;
+    // Bound fading tails too; reserve four slots for important effects.
+    if (this.nodes.size >= 28) return false;
+    if (active.length < (priority >= 3 ? 24 : 20)) return true;
+    const victim = active.filter(n => !n.loop && this.priority(n.key) < priority)
+      .sort((a,b) => this.priority(a.key) - this.priority(b.key) || a.startedAt - b.startedAt)[0];
+    if (!victim) return false;
+    this.finish(victim, .025);
+    return true;
+  }
   track(n, key, level) {
     const gain = this.ctx.createGain();
     gain.gain.value = level;
     n.vol = gain;
     n.key = key;
+    n.startedAt = this.ctx.currentTime;
     n.connect(gain);
-    // Portal effects have their own dynamics channel: no ducking of combat audio.
-    if (key === 'portal' || key === 'portalBoom') {
-      if (!this.portalMix) {
-        const bus = this.ctx.createDynamicsCompressor();
-        bus.threshold.value = -18;
-        bus.ratio.value = 6;
-        bus.attack.value = .004;
-        bus.release.value = .12;
-        const output = this.ctx.createGain();
-        output.gain.value = .55;
-        bus.connect(output);
-        output.connect(this.ctx.destination);
-        this.portalMix = bus;
-      }
-      gain.connect(this.portalMix);
-    } else gain.connect(this.mix);
+    const category = isVoice(key) ? 'voice' :
+      ['menuClick','weaponPickup','buy','reload','alert'].includes(key) ? 'ui' :
+      ['portal','portalBoom'].includes(key) ? 'portal' :
+      key.endsWith('Boom') || key === 'burst' || key === 'nuke' ? 'explosion' :
+      isStream(key) || key === 'railgun' ? 'loop' : 'weapon';
+    gain.connect(this.channels[category]);
     this.nodes.add(n);
     n.onended = () => {
       this.nodes.delete(n);
+      if (this.alertNode === n) this.alertNode = null;
       n.disconnect();
       gain.disconnect();
     };
     return gain.gain;
   }
   pulse(id, level) {
+    if (!this.enabled || !this.ctx || !this.admit(id)) return;
     const ctx = this.ctx,
       t = ctx.currentTime,
       n = ctx.createOscillator(),
@@ -586,26 +620,17 @@ class AudioBus {
     const ctx = this.ctx,
       t = ctx.currentTime;
     if (loop && Array.from(this.nodes).some((n) => n.key === id && n.loop && !n.ending)) return;
-    const portalSound = key => key === 'portal' || key === 'portalBoom';
-    const activeCount = Array.from(this.nodes).filter(n => !n.ending && portalSound(n.key) === portalSound(id)).length;
-    if (portalSound(id) ? activeCount >= 4 : activeCount > 26 && !isVoice(id) && id !== 'burst') return;
+    if (!this.admit(id, loop)) return;
     const n = ctx.createBufferSource();
     n.buffer = buf;
     n.loop = loop;
-    if (isVoice(id)) {
-      // The April clips have substantially different source levels.
-      const level = {
-        'zonbe.webm': 2.4,
-        'skelet.webm': 1.7,
-        'spidor.webm': 3.5,
-        'krip.webm': 2.7,
-        'drag.webm': 0.52,
-        'warden.webm': 0.56,
-        'gast.webm': 0.82,
-      };
-      volume *= level[id.slice(6)] || 1;
-    }
+    // Source files have been normalized; retire legacy per-monster boosts.
+    volume = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0));
     const gain = this.track(n, id, volume);
+    if (loop) {
+      gain.setValueAtTime(0, t);
+      gain.linearRampToValueAtTime(volume, t + .035);
+    }
     if (id === 'rifle') {
       // The reference clip begins with an isolated report followed by a quiet gap,
       // then a continuous burst. Play the isolated report for each game event.
@@ -1508,6 +1533,30 @@ const { closestRectDistance }=m13;
 const clamp = (v, l, h) => Math.max(l, Math.min(h, v));
 const FLIGHT_SECONDS = 2.143125;
 // Physical shots continue along the aim ray; targeted strikes retain their own mechanics.
+// Signed torque from the selected point toward the weapon, bounded for the sprite rig.
+function magnetPullAngle(rx,ry,dx,dy,amount,size) {
+  const d=Math.hypot(dx,dy);
+  if(d<1 || size<1) return 0;
+  const torque=(rx*dy-ry*dx)/(d*size);
+  return Math.max(-1.15,Math.min(1.15,torque*3.4))*amount;
+}
+function magnetFlightAngle(m,t) {
+  const time=clamp(t,0,.28);
+  return m.releaseAngle+m.releaseSpin*(1-Math.exp(-2*time))/2;
+}
+// Keep the rotated, deformed sprite above the floor; recovery is a damped visual bounce.
+function magnetFloorPose(width,height,tilt,prep,floor,ceiling,desiredY) {
+  const c=Math.cos(tilt),s=Math.sin(tilt);
+  const hw=width*(1-.024*prep)/2,hh=height*(1-.06*prep)/2;
+  const offsetY=width*prep*.035*s+height*prep*.027*c;
+  const extent=Math.abs(hw*s)+Math.abs(hh*c);
+  const bottom=offsetY+extent,top=offsetY-extent;
+  return Math.min(floor-bottom,Math.max(ceiling-top,desiredY));
+}
+function magnetRecoveryBounce(t,height,amount) {
+  const u=clamp(t/.45,0,1);
+  return Math.sin(Math.PI*u)*Math.pow(1-u,2)*height*.16*amount;
+}
 const travellingShot = id => !['tap','nuke','magnet','sonic','railgun','airstrike'].includes(id);
 function extendShot(o, target, r) {
   const dx=target.x-o.x, dy=target.y-o.y, length=Math.hypot(dx,dy);
@@ -1581,6 +1630,7 @@ class WeaponSystem {
   press(p) {
     if (!this.aimAllowed(p)) return;
     this.aim = p;
+    if (this.s.equipped === 'magnet' && !this.magnet) this.magnetAnchor = this.r.magnetAnchorAt(p);
     this.held = true;
     // Every discrete sword press counts, even between simulation ticks.
     if (this.s?.equipped === 'tap' && !this.locked && !this.stun) {
@@ -1589,7 +1639,14 @@ class WeaponSystem {
     } else this.buffer = 0.16;
   }
   lift() {
-    if(this.magnet?.phase==='pull') { this.magnet.phase='throw'; this.magnet.elapsed=0; this.magnet.from=this.magnet.amount; }
+    if(this.magnet?.phase==='pull') {
+      const m=this.magnet;
+      m.phase='throw'; m.elapsed=0; m.from=m.amount;
+      // Preserve the release pose and add a spin impulse in the pull direction.
+      m.releaseAngle=m.angle;
+      const sign=Math.sign(m.angle || m.angularVelocity);
+      m.releaseSpin=clamp(m.angularVelocity+sign*Math.abs(m.angle)*4.5,-8,8);
+    }
     this.held = false;
     this.infernoBeam = null;
     this.infernoHeat = this.infernoTick = 0;
@@ -1801,14 +1858,27 @@ class WeaponSystem {
 
     if(w.id==='magnet') {
       const a=this.slot();
-      if(this.held && !this.magnet && !this.stun && a.cd<=0 && !a.loading && this.buffer>0) {
-        this.magnet={phase:'pull',elapsed:0,amount:0}; this.active=true;
+      if(this.held && !this.magnet && !this.stun && a.cd<=0 && !a.loading && this.buffer>0 && this.magnetAnchor) {
+        this.magnet={phase:'pull',elapsed:0,amount:0,anchor:this.magnetAnchor,angle:0,angularVelocity:0};
+        this.magnetAnchor=null; this.active=true;
       }
       const m=this.magnet;
       if(m) {
         m.elapsed+=dt;
-        if(m.phase==='pull') m.amount=Math.min(1,m.elapsed/2);
+        if(m.phase==='pull') {
+          m.amount=Math.min(1,m.elapsed/2);
+          const b=this.r.baseMonsterRect || this.r.monsterRect;
+          const o=this.r.muzzlePoint('magnet',this.aim);
+          const dx=o.x-b.x-b.width/2,dy=o.y-b.y-b.height/2;
+          const rx=(m.anchor.u-.5)*b.width,ry=(m.anchor.v-.5)*b.height;
+          const target=magnetPullAngle(rx,ry,dx,dy,m.amount,Math.max(b.width,b.height));
+          const step=Math.min(dt,.05);
+          m.angularVelocity+=(target-m.angle)*36*step;
+          m.angularVelocity*=Math.exp(-9*step);
+          m.angle+=m.angularVelocity*step;
+        }
         else if(m.phase==='throw' && m.elapsed>=.28) {
+          m.angle=magnetFlightAngle(m,.28);
           m.phase='return'; m.elapsed=0; a.cd=w.interval; this.kick=1;
           const b=this.r.monsterRect;
           if(!s.practice && !s.daily.used.includes('magnet')) s.daily.used.push('magnet');
@@ -1824,7 +1894,7 @@ class WeaponSystem {
         const k=s.secretBoss ? 25 : stageOf(s.kills), mode=k<7?0:k<15?1+(this.step%2):1+(this.step%3);
         const count=mode===1?2:mode===3?3:1;
         this.step++;
-        this.attackMarks={duration:mode?3.4:FLIGHT_SECONDS,points:this.attackPointOffsets(count).map(index=>({index,left:mode===2?3:1}))};
+        this.attackMarks={duration:mode?3.4:FLIGHT_SECONDS,points:this.attackPointOffsets(count).map(index=>({index,left:mode===2?3:1,total:mode===2?3:1}))};
         this.attack=this.attackMarks.duration;
         this.throwSeed=Math.random();
       }
@@ -2532,6 +2602,22 @@ class SceneRenderer {
       y: this.monsterRect.y + this.monsterRect.height * 0.5,
     };
   }
+  magnetAnchorAt(p) {
+    const b=this.monsterRect, pose=this.collisionPose;
+    if (!b.width || !b.height || !this.opaqueAt(p.x,p.y)) return null;
+    const {safeX,safeY,tilt,prep}=pose || {safeX:b.x+b.width/2,safeY:b.y+b.height/2,tilt:0,prep:0};
+    const dx=p.x-safeX,dy=p.y-safeY;
+    return {u:(dx*Math.cos(tilt)+dy*Math.sin(tilt)-b.width*prep*.035)/(b.width*(1-.024*prep))+.5,
+      v:(-dx*Math.sin(tilt)+dy*Math.cos(tilt)-b.height*prep*.027)/(b.height*(1-.06*prep))+.5};
+  }
+  magnetAnchorWorld(anchor) {
+    if (!anchor) return null;
+    const b=this.monsterRect;
+    const {safeX,safeY,tilt,prep}=this.collisionPose || {safeX:b.x+b.width/2,safeY:b.y+b.height/2,tilt:0,prep:0};
+    const dx=b.width*((anchor.u-.5)*(1-.024*prep)+prep*.035);
+    const dy=b.height*((anchor.v-.5)*(1-.06*prep)+prep*.027);
+    return {x:safeX+dx*Math.cos(tilt)-dy*Math.sin(tilt),y:safeY+dx*Math.sin(tilt)+dy*Math.cos(tilt)};
+  }
   opaqueAt(x, y) {
     const b = this.monsterRect, im = this.collisionImage;
     if(this.collisionPose) {
@@ -2838,10 +2924,14 @@ class SceneRenderer {
     const monster = monsterAt(state.stage),
       bg = this.assets.get(monster.background);
     if (bg) {
-      const ratio = Math.max(w / bg.width, h / bg.height),
-        iw = bg.width * ratio,
-        ih = bg.height * ratio;
-      c.drawImage(bg, (w - iw) / 2, (h - ih) / 2, iw, ih);
+      // Cover the viewport without stretching; crop in source coordinates.
+      const ratio = Math.max(w / bg.width, h / bg.height);
+      const sw = Math.min(bg.width, w / ratio), sh = Math.min(bg.height, h / ratio);
+      c.save();
+      c.imageSmoothingEnabled = true;
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(bg, (bg.width - sw) / 2, (bg.height - sh) / 2, sw, sh, 0, 0, w, h);
+      c.restore();
     } else {
       const grad = c.createLinearGradient(0, 0, 0, h);
       grad.addColorStop(0, '#99743c');
@@ -2880,7 +2970,7 @@ class SceneRenderer {
       const ease=t=>t*t*(3-2*t);
       if(mag.phase==='pull'){const t=ease(mag.amount);x=baseX+(tx-baseX)*t;y=baseY+(ty-baseY)*t;}
       else if(mag.phase==='throw'){const t=Math.min(1,mag.elapsed/.28);x=baseX+(tx-baseX)*ease(mag.from);y=baseY+(ty-baseY)*ease(mag.from);x+=(wall-x)*t*t;y+=(baseY-y)*t;}
-      else {const t=ease(Math.min(1,mag.elapsed/.45));x=wall+(baseX-wall)*t;}
+      else {const t=ease(Math.min(1,mag.elapsed/.45));x=wall+(baseX-wall)*t;y=baseY-magnetRecoveryBounce(mag.elapsed,height,mag.from);}
       cx=x+width/2;
     }
     // A single sprite rig: use the strongest nearby field, not additive teleportation.
@@ -2936,7 +3026,8 @@ class SceneRenderer {
     c.restore();
     if (state.hp > 0) {
       c.save();
-      const tilt = portalTilt + (this.physics.rot + this.shake * 0.03 * Math.sin(this.time * 37)) * Math.min(1, scale);
+      const magnetTilt=mag && state.equipped==='magnet' ? (mag.phase==='throw'?magnetFlightAngle(mag,mag.elapsed):(mag.angle||0)*(mag.phase==='return'?Math.max(0,1-mag.elapsed/.45):1)) : 0;
+      const tilt = portalTilt + magnetTilt + (this.physics.rot + this.shake * 0.03 * Math.sin(this.time * 37)) * Math.min(1, scale);
       const halfW = (Math.abs(width * Math.cos(tilt)) + height * Math.abs(Math.sin(tilt))) / 2;
       const halfH = (Math.abs(height * Math.cos(tilt)) + width * Math.abs(Math.sin(tilt))) / 2;
       const right = this.view.right - halfW - 4;
@@ -2945,7 +3036,8 @@ class SceneRenderer {
         right,
         Math.max(halfW + 3, cx + (this.shake * 4 + this.physics.offsetX) * scale),
       );
-      const safeY = Math.max(
+      const prep = windup(this.weaponSystem);
+      const safeY = mag && state.equipped==='magnet' ? magnetFloorPose(width,height,tilt,prep,Math.min(this.floor,this.view.hud.top-5),this.view.start+3,y+height/2+this.physics.offsetY*scale) : Math.max(
         this.view.start + halfH + 3,
         Math.min(lower, y + height / 2 + this.physics.offsetY * scale),
       );
@@ -2957,7 +3049,6 @@ class SceneRenderer {
       };
       c.translate(safeX, safeY);
       c.rotate(tilt);
-      const prep = windup(this.weaponSystem);
       this.collisionPose = {safeX,safeY,tilt,prep};
       c.translate(width * prep * 0.035, height * prep * 0.027);
       c.scale(1 - 0.024 * prep, 1 - 0.06 * prep);
@@ -3049,7 +3140,16 @@ class SceneRenderer {
         c.fillStyle = '#984011';
         c.fillRect(-3 * unit, -3 * unit, 6 * unit, 6 * unit);
       }
-      if(mark.left>1) { c.font=`${Math.round(16*unit)}px Rubik,Arial`; c.textAlign='center'; c.fillStyle='#fff6d8'; c.fillText(String(mark.left),0,r+23*unit); }
+      if(mark.total>1) {
+        c.save();
+        c.font=`900 ${Math.round(30*unit)}px Rubik,Arial`;
+        c.textAlign='center'; c.textBaseline='middle';
+        const y=r+43*unit;
+        c.lineJoin='round'; c.lineWidth=6*unit; c.strokeStyle='#321609';
+        c.fillStyle='#fff6d8';
+        c.strokeText(String(mark.left),0,y); c.fillText(String(mark.left),0,y);
+        c.restore();
+      }
       c.restore();
       }
     }
@@ -3197,9 +3297,9 @@ class SceneRenderer {
     }
     c.save();
     c.lineCap = 'round';
-    if(id==='magnet' && sys.magnet?.phase==='pull') {
-      const o=this.muzzlePoint(id,aim),p=this.center;
-      for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#248aff','#75eaff','#ffffff'][j];c.lineWidth=4-j;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){const t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+Math.sin(t*Math.PI)*Math.sin(i*3+this.time*25+j)*12);}c.stroke();}
+    if(id==='magnet' && sys.magnet?.phase==='pull' && sys.magnet.anchor && state.hp>0) {
+      const o=this.muzzlePoint(id,aim),p=this.magnetAnchorWorld(sys.magnet.anchor);
+      for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#248aff','#75eaff','#ffffff'][j];c.lineWidth=4-j;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){const t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+(i===16?0:Math.sin(t*Math.PI)*Math.sin(i*3+this.time*25+j)*12));}c.stroke();}
     }
     if(id==='tesla' && sys.held && !sys.slot().loading && !sys.stun && !sys.locked && sys.aim && sys.aimAllowed(sys.aim)){const o=this.muzzlePoint(id,sys.aim),p=sys.aim;for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#37bfff','#b9faff','#ffffff'][j];c.lineWidth=5-j*1.6;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){let t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+(i===16?0:Math.sin(i*9+this.time*80+j)*12));}c.stroke();}}
     if(id==='railgun' && sys.held && !sys.locked && !sys.stun && !sys.slot().loading && sys.infernoBeam) {
@@ -3328,7 +3428,7 @@ class SceneRenderer {
             for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#ff56ab','#66eaff','#ffdf46'][j];c.arc(-j*12,0,18+j*9,-.85,.85);c.stroke();}
           }
         } else if (im) {
-          const iw = b.id === 'acid' ? 52 * this.view.scale : b.id === 'sawlauncher' ? 37 : b.id === 'awp' ? 24 : b.id === 'shotgun' ? 14 : 16,
+          const iw = b.id === 'acid' ? 52 * this.view.scale : b.id === 'sawlauncher' ? 63 : b.id === 'awp' ? 24 : b.id === 'shotgun' ? 14 : 16,
             ih = (iw * im.height) / im.width;
           c.rotate(b.id === 'sawlauncher' ? b.age * 18 : 0);
           c.drawImage(im, -iw * 0.5, -ih * 0.5, iw, ih);
