@@ -1,4 +1,73 @@
 (()=>{
+// Localization core. UI bindings are added separately.
+const i18n = (() => {
+  const supported = new Set(['ru', 'en', 'tr']);
+  const dictionaries = Object.fromEntries([...supported].map(lang => [lang, Object.create(null)]));
+  let language = 'ru';
+  const normalize = value => String(value || '').trim().toLowerCase().split(/[-_]/)[0];
+  function setLanguage(value) {
+    const code = normalize(value);
+    language = supported.has(code) ? code : (code ? 'en' : 'ru');
+    return language;
+  }
+  function register(lang, entries) {
+    if (!supported.has(lang)) throw new RangeError('Unsupported locale: ' + lang);
+    for (const [key, value] of Object.entries(entries)) {
+      if (typeof value !== 'string') throw new TypeError('Invalid translation: ' + key);
+      dictionaries[lang][key] = value;
+    }
+  }
+  function t(key, params = {}) {
+    const value = dictionaries[language][key] ?? dictionaries.en[key] ?? dictionaries.ru[key] ?? key;
+    return value.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name) =>
+      Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match);
+  }
+  function number(value, options) {
+    return new Intl.NumberFormat(language, options).format(value);
+  }
+  function missing(lang) {
+    return Object.keys(dictionaries.ru).filter(key => !Object.prototype.hasOwnProperty.call(dictionaries[lang], key));
+  }
+  register('ru', {'game.title':'Майнеры против монстров','ui.continue':'Продолжить','ui.defeat':'Вы проиграли'});
+  register('en', {'game.title':'Miners vs. Monsters','ui.continue':'Continue','ui.defeat':'You Lost'});
+  register('tr', {'game.title':'Madenciler ve Canavarlar','ui.continue':'Devam Et','ui.defeat':'Kaybettin'});
+  return Object.freeze({setLanguage, register, t, number, missing, get language() { return language; }});
+})();
+// Only local development and the GitHub preview may override SDK language.
+function applyGameLanguage(sdkLanguage, loc = location, doc = document) {
+  const preview = ['localhost', '127.0.0.1', '[::1]', ''].includes(loc.hostname) || loc.hostname.endsWith('.github.io');
+  const requested = preview ? new URLSearchParams(loc.search).get('lang') : null;
+  const validOverride = requested && /^(ru|en|tr)(?:[-_][a-z0-9]+)*$/i.test(requested.trim());
+  // Preview overrides persist locally; production always follows the SDK.
+  let saved = null;
+  if (preview) {
+    try {
+      if (validOverride) doc.defaultView?.localStorage.setItem('miners.preview.lang', requested.trim());
+      saved = doc.defaultView?.localStorage.getItem('miners.preview.lang');
+    } catch { /* Storage may be disabled. */ }
+  }
+  const validSaved = saved && /^(ru|en|tr)(?:[-_][a-z0-9]+)*$/i.test(saved);
+  const language = i18n.setLanguage(validOverride ? requested : (validSaved ? saved : sdkLanguage));
+  doc.documentElement.lang = language;
+  doc.title = i18n.t('game.title');
+  // Stage 22: allow translated labels to wrap without changing arena geometry.
+  if (!doc.getElementById('localized-layout-stage22')) {
+    const style = doc.createElement('style');
+    style.id = 'localized-layout-stage22';
+    style.textContent = `
+      html:is([lang="en"],[lang="tr"]) #panel #content { min-width: 0; max-width: 100%; }
+      html:is([lang="en"],[lang="tr"]) #content :is(.tile,.row,.book button,.rating-switch button,.bundle-items > div) { min-width: 0; }
+      html:is([lang="en"],[lang="tr"]) #content :is(.tile > b,.tile > small,.tile button,.book button,.rating-switch button,.row > b,.row > span,.bundle-items small) { white-space: normal; overflow-wrap: anywhere; word-break: normal; }
+      html:is([lang="en"],[lang="tr"]) #content .row { flex-wrap: wrap; }
+      html:is([lang="en"],[lang="tr"]) #content :is(.tile button,.rating-switch button) { height: auto; min-height: 36px; }
+      html:is([lang="en"],[lang="tr"]) #content .bundle-items > div { flex: 1 1 0; }
+      html:is([lang="en"],[lang="tr"]) #content #leaders span { min-width: 0; overflow-wrap: anywhere; }
+      html:is([lang="en"],[lang="tr"]) :is(#defeat-revive,#defeat-restart) { white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 40px; }
+    `;
+    doc.head.appendChild(style);
+  }
+  return language;
+}
 // Public-release defaults: premium access requires the purchased superpack.
 const MAGNET_QA_ENABLED = false;
 const magnetQA = MAGNET_QA_ENABLED;
@@ -408,6 +477,10 @@ class AudioBus {
     this.last = {};
     this.epoch = 0;
     this.sequence = 0;
+    this.musicAllowed = false;
+    this.musicUnlocked = false;
+    this.musicRevision = 0;
+    this.musicVolume = .06;
   }
   prepare() {
     if (!this.enabled || this.ctx) return;
@@ -440,13 +513,76 @@ class AudioBus {
       limiter.connect(ctx.destination);
       this.limiter = limiter;
       if (this.death) this.load(this.death);
-      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload', 'menuClick', 'weaponPickup', 'portal', 'portalBoom']) this.load(id);
+      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload', 'menuClick', 'weaponPickup', 'portal', 'portalBoom', 'fireworkBoom']) this.load(id);
     } catch {}
   }
   unlock() {
     if (!this.enabled) return;
+    this.musicUnlocked = true;
     this.prepare();
     if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
+    this.syncMusic();
+  }
+  // Stream music independently of the combat voice pool and decoded sample cache.
+  syncMusic() {
+    if (!this.enabled || !this.musicAllowed || !this.musicUnlocked || !this.ctx || document.hidden) {
+      this.music?.pause();
+      return;
+    }
+    if (!this.music) {
+      try {
+        const media = new Audio(asset('assets/audio/arena-music.ogg'));
+        media.preload = 'none';
+        media.loop = true;
+        const gain = this.ctx.createGain();
+        gain.gain.value = 0;
+        const source = this.ctx.createMediaElementSource(media);
+        source.connect(gain);
+        gain.connect(this.mix);
+        this.music = media;
+        this.musicGain = gain;
+        this.musicSource = source;
+        // Smooth both ends of the native loop without adding a second stream.
+        const updateEnvelope = () => this.updateMusicEnvelope();
+        for (const event of ['playing', 'timeupdate', 'seeked', 'loadedmetadata']) {
+          media.addEventListener(event, updateEnvelope);
+        }
+      } catch { return; }
+    }
+    if (!this.music.paused || this.musicPending) return;
+    this.musicPending = true;
+    const revision = this.musicRevision;
+    this.musicGain.gain.cancelScheduledValues(this.ctx.currentTime);
+    this.musicGain.gain.setValueAtTime(0, this.ctx.currentTime);
+    this.music.play().catch(() => {}).finally(() => {
+      this.musicPending = false;
+      if (!this.enabled || !this.musicAllowed || document.hidden) this.music.pause();
+      else if (revision !== this.musicRevision && this.music.paused) this.syncMusic();
+    });
+  }
+  updateMusicEnvelope() {
+    if (!this.music || !this.musicGain || !this.ctx || this.music.paused) return;
+    const duration = this.music.duration, position = this.music.currentTime;
+    const edge = .8;
+    const envelope = Number.isFinite(duration) && duration > 0
+      ? Math.max(0, Math.min(1, position / edge, (duration - position) / edge)) : 1;
+    const now = this.ctx.currentTime, gain = this.musicGain.gain;
+    if (typeof gain.cancelAndHoldAtTime === 'function') gain.cancelAndHoldAtTime(now);
+    else { const value = gain.value; gain.cancelScheduledValues(now); gain.setValueAtTime(value, now); }
+    gain.setTargetAtTime(this.musicVolume * envelope, now, .08);
+  }
+  setMusicAllowed(allowed) {
+    allowed = !!allowed;
+    if (allowed !== this.musicAllowed) this.musicRevision++;
+    this.musicAllowed = allowed;
+    // Resume even if the first gesture happened while a menu was open.
+    this.syncMusic();
+  }
+  setEnabled(enabled) {
+    this.enabled = !!enabled;
+    this.musicRevision++;
+    if (!this.enabled) this.stop();
+    this.syncMusic();
   }
   load(id) {
     if (!this.ctx) return;
@@ -566,7 +702,7 @@ class AudioBus {
     const id = 4 + Math.floor(Math.random() * 3);
     this.play('ric' + id, [0.42, 0.84, 0.64][id - 4]);
   }
-  play(id, volume = 0.35, loop = false) {
+  play(id, volume = 0.35, loop = false, onStart = null) {
     if (!this.enabled || !this.ctx || !id) return;
     if (id === 'tesla') return this.pulse('tesla', 0.045);
     const ctx = this.ctx,
@@ -575,13 +711,13 @@ class AudioBus {
     if (t - (this.last[id] ?? -10) < 0.026 && !isVoice(id) && id !== 'portalBoom') return;
     this.last[id] = t;
     const buf = this.cache.get(id);
-    if (buf) return this.start(id, buf, volume, loop);
+    if (buf) return this.start(id, buf, volume, loop, onStart);
     const epoch = this.epoch,
       seq = this.sequence;
     this.load(id).then((buffer) => {
       if ((epoch !== this.epoch && !(['menuClick','buy','weaponPickup'].includes(id) && this.keepUI)) || !this.enabled || (loop && seq !== this.sequence)) return;
       if (!loop && !isVoice(id) && id !== 'burst' && ctx.currentTime - t > (id === 'portalBoom' ? 0.75 : 0.25)) return;
-      if (buffer) this.start(id, buffer, volume, loop);
+      if (buffer) this.start(id, buffer, volume, loop, onStart);
       else if (id !== 'railgun') this.pulse('fallback', 0.08);
     });
   }
@@ -647,7 +783,7 @@ class AudioBus {
     n.start(t);
     n.stop(t + 0.13);
   }
-  start(id, buf, volume, loop) {
+  start(id, buf, volume, loop, onStart = null) {
     const ctx = this.ctx,
       t = ctx.currentTime;
     if (loop && Array.from(this.nodes).some((n) => n.key === id && n.loop && !n.ending)) return;
@@ -676,6 +812,7 @@ class AudioBus {
       // Let one-shots, including the echo of the AWP, reach their natural end.
       n.start(t, id === 'tap' ? 0.205 : 0);
     }
+    if (onStart) onStart(ctx, n, t);
   }
 }
 
@@ -2212,6 +2349,12 @@ class WeaponSystem {
     if (id === 'bottles') {
       this.audio.play(['bottlesBoom','bottlesBoom2','bottlesBoom3'][Math.floor(Math.random()*3)], .41);
       r.specialImpact(id,x,y,b);
+    } else if (id === 'firework') {
+      const clock = {};
+      r.specialImpact(id,x,y,clock);
+      this.audio.play('fireworkBoom', .41, false, (ctx,node,start) => {
+        if (ctx.state === 'running') Object.assign(clock,{ctx,node,start});
+      });
     } else if (radius && !['portal','thunder'].includes(id)) this.audio.play(id + 'Boom', 0.41);
     if (id === 'portal') {
       this.consumeMark(aimed || this.rings.find(q=>Math.hypot(x-q.x,y-q.y)<=q.r+3));
@@ -2242,7 +2385,6 @@ class WeaponSystem {
     if (weak) this.consumeMark(ring);
     if (id === 'flamethrower') this.burn = 2;
     if(id==='airstrike') for(let j=1;j<=3;j++) this.echoes.push({id,power:power*.18,x,y,wait:j*.35});
-    if(['firework','acid','portal'].includes(id)) r.specialImpact(id,x,y);
     if (id === 'thunder') this.audio.play('thunder', .41);
     if (id === 'thunder' || (id === 'tesla' && b.count % 3 === 0)) {
       // Delays affect the next windup. An ongoing audio cue always plays once.
@@ -2281,7 +2423,7 @@ class WeaponSystem {
     const h = hit(this.s, power, id, weak);
     if (!h) return;
     this.r.impact(h.dealt, h.dead, x, y, { blast: !!radius, radius, weak, glass: id === 'bottles' });
-    if (id !== 'bottles' && (weak || ['tesla', 'sonic', 'firework', 'railgun', 'thunder', 'sawlauncher'].includes(id)))
+    if (!['bottles','firework'].includes(id) && (weak || ['tesla', 'sonic', 'railgun', 'thunder', 'sawlauncher'].includes(id)))
       this.r.specialImpact(id, x, y);
     if (h.dead) {
       this.locked = true;
@@ -2866,6 +3008,17 @@ class SceneRenderer {
       this.specialFx=this.specialFx.slice(-150);
       return;
     }
+    if (id === 'firework') {
+      const scale = Math.max(.1, this.view.scale), colors = ['#ffbb31','#fa66d5','#43eefa','#7dff6f'];
+      const cues = [.89,.955,1.085,1.16,1.225,1.31,1.38,1.475,1.57,1.65,1.71,1.815];
+      const offset = Math.floor(Math.random()*34);
+      for (let i=0;i<34;i++) {
+        const a=i*TAU/34+(Math.random()-.5)*.24, speed=(100+Math.random()*180)*scale;
+        this.specialFx.push({id,x,y,px:x,py:y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed-35*scale,life:2.3,max:2.3,scale,clock:bullet,cueAge:0,crackleAt:cues[((i-offset+34)%34*13)%34],color:colors[i%4],r:(2+Math.random()*3)*scale});
+      }
+      this.specialFx=this.specialFx.slice(-150);
+      return;
+    }
     const particles =
       id === 'firework'
         ? 34
@@ -2939,6 +3092,8 @@ class SceneRenderer {
     this.updateSonicFx(dt);
     const n=this.nukeFx;
     if(n){n.flash*=Math.exp(-dt*15);n.after*=Math.exp(-dt*.54);for(const r of n.rings){r.life-=dt;r.r+=(r.max-r.r)*(1-Math.exp(-dt*6));}n.rings=n.rings.filter(r=>r.life>0);for(const f of n.fx){f.life-=dt;f.x+=f.vx*dt;f.y+=f.vy*dt;if(f.kind==='smoke'){f.vy-=22*dt;f.vx*=Math.exp(-dt*.45);f.r+=16*dt;}else{f.vy+=360*dt;f.vx*=Math.exp(-dt*.8);}}n.fx=n.fx.filter(f=>f.life>0);if(!n.fx.length&&!n.rings.length&&n.after<=.006&&n.flash<=.003)this.nukeFx=null;}
+    const crackleSparks = [];
+    let sparkBudget = 150;
     for (const p of this.specialFx) {
       p.life -= dt;
       if (p.id === 'thunderBolt') continue;
@@ -2946,10 +3101,40 @@ class SceneRenderer {
       p.py = p.y;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += (p.id === 'bottles' ? 800*this.view.scale : 150) * dt;
+      if (p.id === 'firework') {
+        const drag=Math.exp(-2.4*dt);
+        p.vx*=drag; p.vy=p.vy*drag+85*p.scale*dt;
+        // Audio clock is independent of the fixed simulation step and frame catch-up.
+        const clock=p.clock;
+        if (p.crackleAt !== undefined) {
+          if (clock?.ctx?.state === 'running' && !clock.node.ending) {
+            p.cueAge=Math.max(p.cueAge,clock.ctx.currentTime-clock.start);
+          } else p.cueAge+=dt;
+          // Keep delayed-audio parent particles alive until their cue.
+          if (p.max-p.life < 3 && (p.cueWait = (p.cueWait || 0) + dt) < 3) p.life=Math.max(p.life,.49);
+        }
+        if (p.crackleAt !== undefined && p.cueAge >= p.crackleAt) {
+          p.crackleAt=undefined;
+          p.life=0;
+          const colors=['#ffbb31','#fa66d5','#43eefa','#7dff6f'];
+          const angle=Math.random()*TAU;
+          for(let j=0;j<7 && sparkBudget>0;j++,sparkBudget--) {
+            const a=angle+j*TAU/7, speed=(35+Math.random()*65)*p.scale;
+            const life=.22+Math.random()*.23;
+            crackleSparks.push({id:'firework',x:p.x,y:p.y,px:p.x,py:p.y,
+              vx:Math.cos(a)*speed+p.vx*.25,vy:Math.sin(a)*speed+p.vy*.25,
+              life,max:life,scale:p.scale,color:colors[j%4],r:(1+Math.random()*1.5)*p.scale,crackle:true});
+          }
+        }
+      } else p.vy += (p.id === 'bottles' ? 800*this.view.scale : 150) * dt;
       if(p.id === 'bottles') p.rot += p.spin*dt;
     }
     { const items = this.specialFx; let n = 0; for (const p of items) if (p.life > 0) items[n++] = p; items.length = n; }
+    // Do not evict other effects or pending parent particles to spawn secondary sparks.
+    for (const spark of crackleSparks) {
+      if (this.specialFx.length >= 150) break;
+      this.specialFx.push(spark);
+    }
     this.hurt = Math.max(0, (this.hurt || 0) - dt);
     this.time += dt;
     this.physics.update(dt, this.width, this.height, this.floor || this.height * 0.78);
@@ -3259,7 +3444,7 @@ class SceneRenderer {
         c.fillStyle=glow; c.beginPath(); c.arc(p.x,p.y,rad,0,TAU); c.fill(); c.restore();
         continue;
       }
-      c.globalAlpha = Math.min(1, p.life / 0.3);
+      c.globalAlpha = p.id === 'firework' ? Math.min(1,p.life/(p.crackle ? .22 : .48)) : Math.min(1, p.life / 0.3);
       c.fillStyle = p.color;
       c.shadowBlur = p.id === 'firework' ? 10 : 5;
       c.shadowColor = p.color;
@@ -3661,8 +3846,55 @@ const put = (key, v) => {
 const thumb = (id) =>
   asset('assets/' + (['railgun', 'cryo', 'magnet'].includes(id) ? 'special' : 'thumb') + '/' + id + '.webp');
 const pic = (id) => '<img loading="lazy" alt="" src="' + thumb(id) + '">';
-const cash = (n) => '<img src="' + asset('assets/ui/coin.webp') + '" alt="монет">' + fmt(n);
-const fmt = (n) => n.toLocaleString('ru-RU');
+
+ i18n.register("ru", {"ui.en17.0": "Оружие", "ui.en17.1": "Бонусы", "ui.en17.2": "Прогресс", "ui.en17.3": "Донат", "ui.en17.4": "Рейтинг", "ui.en17.5": "Секретный босс • Выйти", "ui.en17.6": "Тренировка • Выйти", "ui.en17.7": "Круг ", "ui.en17.8": "Босс ", "ui.en17.9": "Уровень ", "ui.en17.10": "Ур. ", "ui.en17.11": " с", "ui.en17.12": "Меч", "ui.en17.13": "Ядерка", "ui.en17.14": " урона", "ui.en17.15": "Выйти", "ui.en17.16": "Сила ", "ui.en17.17": "ПРОКАЧКА", "ui.en17.18": "В кампанию", "ui.en17.19": "Максимум", "ui.en17.20": "После победы", "ui.en17.21": "Вернуться в кампанию", "ui.en17.22": "Урон всего арсенала +10%", "ui.en17.23": "Сначала выйди из тренировки", "ui.en17.24": "Пауза", "ui.en17.25": "Магазин", "ui.en17.26": "Уровень: ", "ui.en17.27": "+10% урона · больше боезапас · быстрее перезарядка", "ui.en17.28": "Салютный танк", "ui.en17.29": "ВЫБРАНО", "ui.en17.30": "Выбрать", "ui.en17.31": "Победы", "ui.en17.32": "Пройдено ", "ui.en17.33": "ЯДЕРКА ОТКРЫТА!", "ui.en17.34": "За 100% — ядерка", "ui.en17.35": "Пройди 25 уровней, открой всё оружие и забери каждый из четырёх бонусов хотя бы раз.", "ui.en17.36": "Пройденные бои", "ui.en17.37": "Нажми на побеждённого моба для тренировки без наград.", "ui.en17.38": "Херобрин", "ui.en17.39": "Супернабор", "ui.en17.40": "СЕКРЕТНЫЙ", "ui.en17.41": " БОСС", "ui.en17.42": "Херобрин • Супернабор", "ui.en17.43": "Бонусы дня", "ui.en17.44": "Обновление в 00:00 МСК", "ui.en17.45": "Получено", "ui.en17.46": "Твои очки", "ui.en17.47": "Победа приносит 100 очков, босс даёт ещё 250. За полный круг — 4 000 очков.", "ui.en17.48": "За всё время", "ui.en17.49": "За неделю", "ui.en17.50": "Очки за неделю", "ui.en17.51": "Общий рейтинг", "ui.en17.52": "Загружаем рейтинг…", "ui.en17.53": "Пока нет результатов.", "ui.en17.54": "Рейтинг временно недоступен.", "ui.en17.55": "Общий рейтинг доступен в Яндекс Играх.", "ui.en17.56": "Ваше место: ", "ui.en17.57": "Игрок", "ui.en17.58": "1 500 монет", "ui.en17.59": "5 000 монет", "ui.en17.60": "10 000 монет", "ui.en17.61": "Без рекламы навсегда", "ui.en17.62": "Всё оружие", "ui.en17.63": "Магнитная пушка", "ui.en17.64": "Без перезарядки", "ui.en17.65": "Куплено", "ui.en17.66": "Недоступно", "ui.en17.67": "Бонус за видео", "ui.en17.68": "Смотреть • ", "ui.en17.69": "Как играть", "ui.en17.70": "Нажми на моба или удерживай для серии ударов. Попади в кольцо, когда появятся четыре пульсирующие метки, чтобы прервать атаку. При потере всех ОЗ герой отдыхает 1,6 секунды.", "ui.en17.71": "Выбери оружие на панели. Нажми на патроны для перезарядки. Каждое улучшение даёт +10% урона всему арсеналу, увеличивает скорострельность до +50%, запас патронов и сокращает перезарядку до установленных пределов. За каждый бой доступны два новых улучшения до предела силы. Новое оружие открывается бесплатно.", "ui.en17.72": "На клавиатуре — 1–9, R и Esc.", "ui.en17.73": "Игра сохраняется на устройстве.", "ui.en17.74": "Локальное сохранение недоступно.", "ui.en17.75": "Продолжить", "ui.en17.76": "Не удалось загрузить. Выбери ещё раз", "ui.en17.77": "Вы проиграли", "ui.en17.78": "Продолжить за рекламу", "ui.en17.79": "Начать с первого уровня", "ui.en17.80": "Ваши покупки, монеты и улучшения сохранятся", "ui.en17.81": "Загрузка рекламы…", "ui.en17.82": "Награда не получена. Попробуйте ещё раз.", "ui.en17.83": "Не удалось загрузить первый уровень. Попробуйте ещё раз.", "ui.en17.84": "Открыта ядерка!", "ui.en17.85": " мон.", "ui.en17.86": "Видео не завершено", "ui.en17.87": "Покупка получена", "ui.en17.88": "Покупка не подтверждена", "ui.en17.89": "Подключаем сервисы…", "ui.en17.90": "Загружаем сохранение…", "ui.en17.91": "Загружаем сцену…", "ui.en17.92": "Прогресс перенесён", "ui.en17.93": "Облако недоступно. Играем локально", "ui.en17.94": "Ошибка запуска: ", "ui.en17.95": "монет", "ui.en17.96": "Ян"});
+ i18n.register("en", {"ui.en17.0": "Weapons", "ui.en17.1": "Bonuses", "ui.en17.2": "Progress", "ui.en17.3": "Purchases", "ui.en17.4": "Leaderboard", "ui.en17.5": "Secret boss • Exit", "ui.en17.6": "Practice • Exit", "ui.en17.7": "Round ", "ui.en17.8": "Boss ", "ui.en17.9": "Level ", "ui.en17.10": "Lv. ", "ui.en17.11": " s", "ui.en17.12": "Sword", "ui.en17.13": "Nuke", "ui.en17.14": " damage", "ui.en17.15": "Exit", "ui.en17.16": "Power ", "ui.en17.17": "UPGRADE", "ui.en17.18": "Campaign", "ui.en17.19": "Max level", "ui.en17.20": "After victory", "ui.en17.21": "Return to campaign", "ui.en17.22": "All weapons: +10% damage", "ui.en17.23": "Exit practice first", "ui.en17.24": "Paused", "ui.en17.25": "Shop", "ui.en17.26": "Level: ", "ui.en17.27": "+10% damage · more ammo · faster reload", "ui.en17.28": "Firework Tank", "ui.en17.29": "EQUIPPED", "ui.en17.30": "Equip", "ui.en17.31": "Wins", "ui.en17.32": "Completed ", "ui.en17.33": "NUKE UNLOCKED!", "ui.en17.34": "100% reward: Nuke", "ui.en17.35": "Beat 25 levels, unlock all weapons and claim each of the four bonuses at least once.", "ui.en17.36": "Completed battles", "ui.en17.37": "Select a defeated mob to practice without rewards.", "ui.en17.38": "Herobrine", "ui.en17.39": "Super Pack", "ui.en17.40": "SECRET", "ui.en17.41": " BOSS", "ui.en17.42": "Herobrine • Super Pack", "ui.en17.43": "Daily bonuses", "ui.en17.44": "Resets at 00:00 Moscow time", "ui.en17.45": "Claimed", "ui.en17.46": "Your score", "ui.en17.47": "A win earns 100 points, a boss grants 250 extra. A full round earns 4,000 points.", "ui.en17.48": "All time", "ui.en17.49": "This week", "ui.en17.50": "Weekly score", "ui.en17.51": "Overall leaderboard", "ui.en17.52": "Loading leaderboard…", "ui.en17.53": "No results yet.", "ui.en17.54": "Leaderboard temporarily unavailable.", "ui.en17.55": "Overall leaderboard is available on Yandex Games.", "ui.en17.56": "Your rank: ", "ui.en17.57": "Player", "ui.en17.58": "1,500 coins", "ui.en17.59": "5,000 coins", "ui.en17.60": "10,000 coins", "ui.en17.61": "No Ads Forever", "ui.en17.62": "All weapons", "ui.en17.63": "Magnet Gun", "ui.en17.64": "No reload", "ui.en17.65": "Purchased", "ui.en17.66": "Unavailable", "ui.en17.67": "Video reward", "ui.en17.68": "Watch • ", "ui.en17.69": "How to play", "ui.en17.70": "Tap the mob or hold to attack repeatedly. Hit the ring when four pulsing markers appear to interrupt the attack. When HP runs out, your hero rests for 1.6 seconds.", "ui.en17.71": "Choose a weapon from the bar. Tap the ammo counter to reload. Each upgrade adds 10% damage to all weapons, increases fire rate up to 50% and ammo capacity, and reduces reload time within set limits. Each battle unlocks two more upgrades up to the power cap. New weapons unlock for free.", "ui.en17.72": "Keyboard: 1–9, R and Esc.", "ui.en17.73": "Game saved on this device.", "ui.en17.74": "Local saving is unavailable.", "ui.en17.75": "Continue", "ui.en17.76": "Loading failed. Select again.", "ui.en17.77": "You Lost", "ui.en17.78": "Watch ad to continue", "ui.en17.79": "Restart from level one", "ui.en17.80": "Your purchases, coins and upgrades will be kept", "ui.en17.81": "Loading ad…", "ui.en17.82": "Reward not received. Try again.", "ui.en17.83": "Could not load level one. Try again.", "ui.en17.84": "Nuke unlocked!", "ui.en17.85": " coins", "ui.en17.86": "Video not completed", "ui.en17.87": "Purchase received", "ui.en17.88": "Purchase not confirmed", "ui.en17.89": "Connecting services…", "ui.en17.90": "Loading save…", "ui.en17.91": "Loading scene…", "ui.en17.92": "Progress transferred", "ui.en17.93": "Cloud unavailable. Playing locally.", "ui.en17.94": "Startup error: ", "ui.en17.95": "coins", "ui.en17.96": "Yan"});
+i18n.register("tr", {"ui.en17.0": "Silahlar", "ui.en17.1": "Bonuslar", "ui.en17.2": "İlerleme", "ui.en17.3": "Satın Alımlar", "ui.en17.4": "Sıralama", "ui.en17.5": "Gizli boss • Çık", "ui.en17.6": "Antrenman • Çık", "ui.en17.7": "Tur ", "ui.en17.8": "Boss ", "ui.en17.9": "Seviye ", "ui.en17.10": "Sv. ", "ui.en17.11": " sn", "ui.en17.12": "Kılıç", "ui.en17.13": "Nükleer bomba", "ui.en17.14": " hasar", "ui.en17.15": "Çık", "ui.en17.16": "Güç ", "ui.en17.17": "GELİŞTİR", "ui.en17.18": "Senaryo", "ui.en17.19": "En yüksek seviye", "ui.en17.20": "Zaferden sonra", "ui.en17.21": "Senaryoya dön", "ui.en17.22": "Tüm silahlara +%10 hasar", "ui.en17.23": "Önce antrenmandan çık", "ui.en17.24": "Duraklatıldı", "ui.en17.25": "Mağaza", "ui.en17.26": "Seviye: ", "ui.en17.27": "+%10 hasar · daha fazla cephane · daha hızlı doldurma", "ui.en17.28": "Havai Fişek Tankı", "ui.en17.29": "SEÇİLİ", "ui.en17.30": "Seç", "ui.en17.31": "Zaferler", "ui.en17.32": "Tamamlandı: ", "ui.en17.33": "NÜKLEER BOMBA AÇILDI!", "ui.en17.34": "%100 ödülü: Nükleer bomba", "ui.en17.35": "25 seviyeyi tamamla, tüm silahları aç ve dört bonusun her birini en az bir kez al.", "ui.en17.36": "Tamamlanan savaşlar", "ui.en17.37": "Ödülsüz antrenman için yendiğin bir canavarı seç.", "ui.en17.38": "Herobrine", "ui.en17.39": "Süper Paket", "ui.en17.40": "GİZLİ", "ui.en17.41": " BOSS", "ui.en17.42": "Herobrine • Süper Paket", "ui.en17.43": "Günlük bonuslar", "ui.en17.44": "Moskova saatiyle 00.00'da yenilenir", "ui.en17.45": "Alındı", "ui.en17.46": "Puanın", "ui.en17.47": "Zafer 100 puan, boss 250 ek puan kazandırır. Tam tur 4.000 puan kazandırır.", "ui.en17.48": "Tüm zamanlar", "ui.en17.49": "Bu hafta", "ui.en17.50": "Haftalık puan", "ui.en17.51": "Genel sıralama", "ui.en17.52": "Sıralama yükleniyor…", "ui.en17.53": "Henüz sonuç yok.", "ui.en17.54": "Sıralama geçici olarak kullanılamıyor.", "ui.en17.55": "Genel sıralama Yandex Games'te kullanılabilir.", "ui.en17.56": "Sıran: ", "ui.en17.57": "Oyuncu", "ui.en17.58": "1.500 jeton", "ui.en17.59": "5.000 jeton", "ui.en17.60": "10.000 jeton", "ui.en17.61": "Sonsuza dek reklamsız", "ui.en17.62": "Tüm silahlar", "ui.en17.63": "Mıknatıs Silahı", "ui.en17.64": "Doldurma gerekmez", "ui.en17.65": "Satın alındı", "ui.en17.66": "Kullanılamıyor", "ui.en17.67": "Video ödülü", "ui.en17.68": "İzle • ", "ui.en17.69": "Nasıl oynanır?", "ui.en17.70": "Canavara dokun veya art arda saldırmak için basılı tut. Dört yanıp sönen işaret belirdiğinde saldırıyı kesmek için halkaya vur. Can puanı bittiğinde kahramanın 1,6 saniye dinlenir.", "ui.en17.71": "Panelden bir silah seç. Yeniden doldurmak için cephane sayacına dokun. Her geliştirme tüm silahlara %10 hasar ekler, atış hızını %50'ye kadar ve cephane kapasitesini artırır, doldurma süresini belirlenen sınırlar içinde azaltır. Her savaş güç sınırına kadar iki yeni geliştirme açar. Yeni silahlar ücretsiz açılır.", "ui.en17.72": "Klavye: 1–9, R ve Esc.", "ui.en17.73": "Oyun bu cihaza kaydedilir.", "ui.en17.74": "Yerel kayıt kullanılamıyor.", "ui.en17.75": "Devam Et", "ui.en17.76": "Yükleme başarısız. Tekrar seç.", "ui.en17.77": "Kaybettin", "ui.en17.78": "Reklam izle ve devam et", "ui.en17.79": "İlk seviyeden başla", "ui.en17.80": "Satın alımların, jetonların ve geliştirmelerin korunacak", "ui.en17.81": "Reklam yükleniyor…", "ui.en17.82": "Ödül alınamadı. Tekrar dene.", "ui.en17.83": "İlk seviye yüklenemedi. Tekrar dene.", "ui.en17.84": "Nükleer bomba açıldı!", "ui.en17.85": " jeton", "ui.en17.86": "Video tamamlanmadı", "ui.en17.87": "Satın alım alındı", "ui.en17.88": "Satın alım onaylanmadı", "ui.en17.89": "Hizmetlere bağlanılıyor…", "ui.en17.90": "Kayıt yükleniyor…", "ui.en17.91": "Sahne yükleniyor…", "ui.en17.92": "İlerleme aktarıldı", "ui.en17.93": "Bulut kaydı kullanılamıyor. Yerel oyun sürüyor.", "ui.en17.94": "Başlatma hatası: ", "ui.en17.95": "jeton", "ui.en17.96": "Yan", "static.Coins": "Jetonlar", "static.Tasks": "Görevler", "static.Close": "Kapat", "static.Loading mine…": "Maden yükleniyor…", "static.Miners vs. Monsters": "Madenciler ve Canavarlar"});
+const uiTextKeys = new Map(Object.entries({"Оружие": "ui.en17.0", "Бонусы": "ui.en17.1", "Прогресс": "ui.en17.2", "Донат": "ui.en17.3", "Рейтинг": "ui.en17.4", "Секретный босс • Выйти": "ui.en17.5", "Тренировка • Выйти": "ui.en17.6", "Круг ": "ui.en17.7", "Босс ": "ui.en17.8", "Уровень ": "ui.en17.9", "Ур. ": "ui.en17.10", " с": "ui.en17.11", "Меч": "ui.en17.12", "Ядерка": "ui.en17.13", " урона": "ui.en17.14", "Выйти": "ui.en17.15", "Сила ": "ui.en17.16", "ПРОКАЧКА": "ui.en17.17", "В кампанию": "ui.en17.18", "Максимум": "ui.en17.19", "После победы": "ui.en17.20", "Вернуться в кампанию": "ui.en17.21", "Урон всего арсенала +10%": "ui.en17.22", "Сначала выйди из тренировки": "ui.en17.23", "Пауза": "ui.en17.24", "Магазин": "ui.en17.25", "Уровень: ": "ui.en17.26", "+10% урона · больше боезапас · быстрее перезарядка": "ui.en17.27", "Салютный танк": "ui.en17.28", "ВЫБРАНО": "ui.en17.29", "Выбрать": "ui.en17.30", "Победы": "ui.en17.31", "Пройдено ": "ui.en17.32", "ЯДЕРКА ОТКРЫТА!": "ui.en17.33", "За 100% — ядерка": "ui.en17.34", "Пройди 25 уровней, открой всё оружие и забери каждый из четырёх бонусов хотя бы раз.": "ui.en17.35", "Пройденные бои": "ui.en17.36", "Нажми на побеждённого моба для тренировки без наград.": "ui.en17.37", "Херобрин": "ui.en17.38", "Супернабор": "ui.en17.39", "СЕКРЕТНЫЙ": "ui.en17.40", " БОСС": "ui.en17.41", "Херобрин • Супернабор": "ui.en17.42", "Бонусы дня": "ui.en17.43", "Обновление в 00:00 МСК": "ui.en17.44", "Получено": "ui.en17.45", "Твои очки": "ui.en17.46", "Победа приносит 100 очков, босс даёт ещё 250. За полный круг — 4 000 очков.": "ui.en17.47", "За всё время": "ui.en17.48", "За неделю": "ui.en17.49", "Очки за неделю": "ui.en17.50", "Общий рейтинг": "ui.en17.51", "Загружаем рейтинг…": "ui.en17.52", "Пока нет результатов.": "ui.en17.53", "Рейтинг временно недоступен.": "ui.en17.54", "Общий рейтинг доступен в Яндекс Играх.": "ui.en17.55", "Ваше место: ": "ui.en17.56", "Игрок": "ui.en17.57", "1 500 монет": "ui.en17.58", "5 000 монет": "ui.en17.59", "10 000 монет": "ui.en17.60", "Без рекламы навсегда": "ui.en17.61", "Всё оружие": "ui.en17.62", "Магнитная пушка": "ui.en17.63", "Без перезарядки": "ui.en17.64", "Куплено": "ui.en17.65", "Недоступно": "ui.en17.66", "Бонус за видео": "ui.en17.67", "Смотреть • ": "ui.en17.68", "Как играть": "ui.en17.69", "Нажми на моба или удерживай для серии ударов. Попади в кольцо, когда появятся четыре пульсирующие метки, чтобы прервать атаку. При потере всех ОЗ герой отдыхает 1,6 секунды.": "ui.en17.70", "Выбери оружие на панели. Нажми на патроны для перезарядки. Каждое улучшение даёт +10% урона всему арсеналу, увеличивает скорострельность до +50%, запас патронов и сокращает перезарядку до установленных пределов. За каждый бой доступны два новых улучшения до предела силы. Новое оружие открывается бесплатно.": "ui.en17.71", "На клавиатуре — 1–9, R и Esc.": "ui.en17.72", "Игра сохраняется на устройстве.": "ui.en17.73", "Локальное сохранение недоступно.": "ui.en17.74", "Продолжить": "ui.en17.75", "Не удалось загрузить. Выбери ещё раз": "ui.en17.76", "Вы проиграли": "ui.en17.77", "Продолжить за рекламу": "ui.en17.78", "Начать с первого уровня": "ui.en17.79", "Ваши покупки, монеты и улучшения сохранятся": "ui.en17.80", "Загрузка рекламы…": "ui.en17.81", "Награда не получена. Попробуйте ещё раз.": "ui.en17.82", "Не удалось загрузить первый уровень. Попробуйте ещё раз.": "ui.en17.83", "Открыта ядерка!": "ui.en17.84", " мон.": "ui.en17.85", "Видео не завершено": "ui.en17.86", "Покупка получена": "ui.en17.87", "Покупка не подтверждена": "ui.en17.88", "Подключаем сервисы…": "ui.en17.89", "Загружаем сохранение…": "ui.en17.90", "Загружаем сцену…": "ui.en17.91", "Прогресс перенесён": "ui.en17.92", "Облако недоступно. Играем локально": "ui.en17.93", "Ошибка запуска: ": "ui.en17.94", "монет": "ui.en17.95", "Ян": "ui.en17.96"}));
+
+// Stage 19: display-only content translations.
+i18n.register("ru", {"mob.zonbe": "Зомби", "zone.zonbe": "Лес", "mob.slender": "Эндермен", "zone.slender": "Ночь", "mob.skelet": "Скелет", "zone.skelet": "Пустоши", "mob.krip": "Крипер", "zone.krip": "Шахта", "mob.svin": "Свинозомби", "zone.svin": "Нижний мир", "mob.spidor": "Паук", "zone.spidor": "Пещеры", "mob.gast": "Гаст", "zone.gast": "Лава", "mob.strazh": "Страж", "zone.strazh": "Храм", "mob.razboinik": "Разбойник", "zone.razboinik": "Лагерь", "mob.piglins": "Голем", "zone.piglins": "Бастион", "mob.isush": "Визер", "zone.isush": "Тьма", "mob.warden": "Варден", "zone.warden": "Древний город", "mob.drag": "Эндер-дракон", "zone.drag": "Драконий пик", "mob.huggy": "Хагги-Вагги", "zone.huggy": "Фабрика игрушек", "mob.m15": "Фредди", "zone.m15": "Старая сцена", "mob.blue": "Синий", "zone.blue": "Парк развлечений", "mob.m17": "Бабка Грэнни", "zone.m17": "Крепость", "mob.toy-chica": "Той Чика", "zone.toy-chica": "Пиццерия", "mob.charles": "Чу-Чу Чарльз", "zone.charles": "Заброшенная башня", "mob.catnap": "Кэтнэп", "zone.catnap": "Тёмная фабрика", "mob.seek": "Сик", "zone.seek": "Тёмный коридор", "mob.verity": "Верити", "zone.verity": "Искажённый мир", "mob.sahur": "Тунг Тунг Сахур", "zone.sahur": "Рудник", "mob.prototype": "Прототип 1006", "zone.prototype": "Логово Прототипа", "mob.m25": "Спрингтрап", "zone.m25": "Финал", "mob.herobrine": "Херобрин", "zone.herobrine": "Заброшенная башня", "weapon.tap": "Меч", "weapon.pistol": "Пистолет", "weapon.rifle": "Автомат", "weapon.shotgun": "Дробовик", "weapon.grenade": "Граната", "weapon.awp": "Снайперка", "weapon.flamethrower": "Огнемёт", "weapon.firework": "Фейерверки", "weapon.sawlauncher": "Дискомёт", "weapon.tesla": "Тесла", "weapon.minigun": "Миниган", "weapon.tank": "Танк", "weapon.sonic": "Ритм-пушка", "weapon.railgun": "Рельсотрон", "weapon.bottles": "Бутылки", "weapon.rpg": "РПГ", "weapon.acid": "Кислотная пушка", "weapon.portal": "Портальная граната", "weapon.airstrike": "Авианалёт", "weapon.thunder": "Молот грома", "weapon.nuke": "Ядерка", "weapon.magnet": "Магнитная пушка", "miner.0": "ФИКСАЙ", "miner.1": "ТУМКА", "miner.2": "ТУТМАУС", "miner.3": "МИСТЕРБИСТ", "miner.4": "ВЛАДУС", "miner.5": "ЛОЛОЛОШКА", "miner.6": "ЭДИСОН", "miner.7": "ЮНИ", "miner.8": "ФИКСПЛЕЙ", "miner.9": "НУБИК", "miner.10": "КОМПОТ", "miner.11": "ВЛАД А4", "miner.12": "ДООМЕР"});
+i18n.register("en", {"mob.zonbe": "Zombie", "zone.zonbe": "Forest", "mob.slender": "Enderman", "zone.slender": "Night", "mob.skelet": "Skeleton", "zone.skelet": "Wasteland", "mob.krip": "Creeper", "zone.krip": "Mine", "mob.svin": "Zombie Pigman", "zone.svin": "Nether", "mob.spidor": "Spider", "zone.spidor": "Caves", "mob.gast": "Ghast", "zone.gast": "Lava", "mob.strazh": "Guardian", "zone.strazh": "Temple", "mob.razboinik": "Pillager", "zone.razboinik": "Camp", "mob.piglins": "Golem", "zone.piglins": "Bastion", "mob.isush": "Wither", "zone.isush": "Darkness", "mob.warden": "Warden", "zone.warden": "Ancient City", "mob.drag": "Ender Dragon", "zone.drag": "Dragon Peak", "mob.huggy": "Huggy Wuggy", "zone.huggy": "Toy Factory", "mob.m15": "Freddy", "zone.m15": "Old Stage", "mob.blue": "Blue", "zone.blue": "Amusement Park", "mob.m17": "Granny", "zone.m17": "Fortress", "mob.toy-chica": "Toy Chica", "zone.toy-chica": "Pizzeria", "mob.charles": "Choo-Choo Charles", "zone.charles": "Abandoned Tower", "mob.catnap": "CatNap", "zone.catnap": "Dark Factory", "mob.seek": "Seek", "zone.seek": "Dark Corridor", "mob.verity": "Verity", "zone.verity": "Distorted World", "mob.sahur": "Tung Tung Sahur", "zone.sahur": "Ore Mine", "mob.prototype": "Prototype 1006", "zone.prototype": "Prototype Lair", "mob.m25": "Springtrap", "zone.m25": "Finale", "mob.herobrine": "Herobrine", "zone.herobrine": "Abandoned Tower", "weapon.tap": "Sword", "weapon.pistol": "Pistol", "weapon.rifle": "Assault Rifle", "weapon.shotgun": "Shotgun", "weapon.grenade": "Grenade", "weapon.awp": "Sniper Rifle", "weapon.flamethrower": "Flamethrower", "weapon.firework": "Fireworks", "weapon.sawlauncher": "Disc Launcher", "weapon.tesla": "Tesla", "weapon.minigun": "Minigun", "weapon.tank": "Tank", "weapon.sonic": "Rhythm Gun", "weapon.railgun": "Railgun", "weapon.bottles": "Bottles", "weapon.rpg": "RPG", "weapon.acid": "Acid Gun", "weapon.portal": "Portal Grenade", "weapon.airstrike": "Airstrike", "weapon.thunder": "Thunder Hammer", "weapon.nuke": "Nuke", "weapon.magnet": "Magnet Gun", "miner.0": "FixEye", "miner.1": "Tumka", "miner.2": "Tutmouse", "miner.3": "MrBeast", "miner.4": "Vladus", "miner.5": "Lololoshka", "miner.6": "Edison", "miner.7": "Yuni", "miner.8": "FixPlay", "miner.9": "Nubik", "miner.10": "Kompot", "miner.11": "Vlad A4", "miner.12": "Doomer"});
+i18n.register("tr", {"mob.zonbe": "Zombi", "zone.zonbe": "Orman", "mob.slender": "Enderman", "zone.slender": "Gece", "mob.skelet": "İskelet", "zone.skelet": "Çorak Topraklar", "mob.krip": "Creeper", "zone.krip": "Maden", "mob.svin": "Zombi Domuz Adam", "zone.svin": "Nether", "mob.spidor": "Örümcek", "zone.spidor": "Mağaralar", "mob.gast": "Ghast", "zone.gast": "Lav", "mob.strazh": "Gardiyan", "zone.strazh": "Tapınak", "mob.razboinik": "Yağmacı", "zone.razboinik": "Kamp", "mob.piglins": "Golem", "zone.piglins": "Hisar", "mob.isush": "Wither", "zone.isush": "Karanlık", "mob.warden": "Warden", "zone.warden": "Antik Şehir", "mob.drag": "Ender Ejderhası", "zone.drag": "Ejderha Zirvesi", "mob.huggy": "Huggy Wuggy", "zone.huggy": "Oyuncak Fabrikası", "mob.m15": "Freddy", "zone.m15": "Eski Sahne", "mob.blue": "Blue", "zone.blue": "Lunapark", "mob.m17": "Granny", "zone.m17": "Kale", "mob.toy-chica": "Toy Chica", "zone.toy-chica": "Pizzacı", "mob.charles": "Choo-Choo Charles", "zone.charles": "Terk Edilmiş Kule", "mob.catnap": "CatNap", "zone.catnap": "Karanlık Fabrika", "mob.seek": "Seek", "zone.seek": "Karanlık Koridor", "mob.verity": "Verity", "zone.verity": "Çarpık Dünya", "mob.sahur": "Tung Tung Sahur", "zone.sahur": "Cevher Madeni", "mob.prototype": "Prototip 1006", "zone.prototype": "Prototip Yuvası", "mob.m25": "Springtrap", "zone.m25": "Final", "mob.herobrine": "Herobrine", "zone.herobrine": "Terk Edilmiş Kule", "weapon.tap": "Kılıç", "weapon.pistol": "Tabanca", "weapon.rifle": "Taarruz Tüfeği", "weapon.shotgun": "Pompalı Tüfek", "weapon.grenade": "El Bombası", "weapon.awp": "Keskin Nişancı Tüfeği", "weapon.flamethrower": "Alev Silahı", "weapon.firework": "Havai Fişekler", "weapon.sawlauncher": "Disk Fırlatıcı", "weapon.tesla": "Tesla", "weapon.minigun": "Minigun", "weapon.tank": "Tank", "weapon.sonic": "Ritim Silahı", "weapon.railgun": "Raylı Top", "weapon.bottles": "Şişeler", "weapon.rpg": "RPG", "weapon.acid": "Asit Silahı", "weapon.portal": "Portal Bombası", "weapon.airstrike": "Hava Saldırısı", "weapon.thunder": "Gök Gürültüsü Çekici", "weapon.nuke": "Nükleer Bomba", "weapon.magnet": "Mıknatıs Silahı", "miner.0": "FixEye", "miner.1": "Tumka", "miner.2": "Tutmouse", "miner.3": "MrBeast", "miner.4": "Vladus", "miner.5": "Lololoshka", "miner.6": "Edison", "miner.7": "Yuni", "miner.8": "FixPlay", "miner.9": "Nubik", "miner.10": "Kompot", "miner.11": "Vlad A4", "miner.12": "Doomer"});
+const weaponLabel = w => i18n.t("weapon." + w.id);
+const monsterLabel = m => i18n.t("mob." + m.texture);
+const minerLabel = m => i18n.t("miner." + m10.MINERS.indexOf(m));
+
+// Stage 20: dynamic display strings.
+i18n.register("ru", {"quest.0": "Подарок дня", "quest.1": "Победи трёх мобов", "quest.2": "Сорви 20 атак", "quest.3": "Используй три оружия", "quest.4": "Победи 5 мобов", "quest.5": "Победи 15 мобов", "quest.6": "Победи 20 мобов", "quest.7": "Сорви 30 атак", "quest.8": "Сорви 50 атак", "quest.9": "Используй 5 оружий", "quest.10": "Используй 10 оружий", "quest.11": "Заходи 7 дней подряд", "quest.12": "Попади в топ-10 рейтинга", "quest.13": "Победи 1 моба", "quest.14": "Победи 10 мобов", "quest.15": "Победи 25 мобов", "quest.16": "Сорви 5 атак", "quest.17": "Сорви 10 атак", "quest.18": "Сорви 75 атак", "quest.19": "Используй 2 оружия", "dynamic.progress": "Пройдено {percent}%", "dynamic.coin": "монет", "dynamic.versus": "{hero} vs {mob}"});
+i18n.register("en", {"quest.0": "Daily gift", "quest.1": "Defeat 3 mobs", "quest.2": "Interrupt 20 attacks", "quest.3": "Use 3 weapons", "quest.4": "Defeat 5 mobs", "quest.5": "Defeat 15 mobs", "quest.6": "Defeat 20 mobs", "quest.7": "Interrupt 30 attacks", "quest.8": "Interrupt 50 attacks", "quest.9": "Use 5 weapons", "quest.10": "Use 10 weapons", "quest.11": "Log in 7 days in a row", "quest.12": "Reach the leaderboard top 10", "quest.13": "Defeat 1 mob", "quest.14": "Defeat 10 mobs", "quest.15": "Defeat 25 mobs", "quest.16": "Interrupt 5 attacks", "quest.17": "Interrupt 10 attacks", "quest.18": "Interrupt 75 attacks", "quest.19": "Use 2 weapons", "dynamic.progress": "Completed {percent}%", "dynamic.coin": "coins", "dynamic.versus": "{hero} vs {mob}"});
+i18n.register("tr", {"quest.0": "Günün hediyesi", "quest.1": "3 yaratık yen", "quest.2": "20 saldırıyı kes", "quest.3": "3 silah kullan", "quest.4": "5 yaratık yen", "quest.5": "15 yaratık yen", "quest.6": "20 yaratık yen", "quest.7": "30 saldırıyı kes", "quest.8": "50 saldırıyı kes", "quest.9": "5 silah kullan", "quest.10": "10 silah kullan", "quest.11": "7 gün üst üste giriş yap", "quest.12": "Sıralamada ilk 10’a gir", "quest.13": "1 yaratık yen", "quest.14": "10 yaratık yen", "quest.15": "25 yaratık yen", "quest.16": "5 saldırıyı kes", "quest.17": "10 saldırıyı kes", "quest.18": "75 saldırıyı kes", "quest.19": "2 silah kullan", "dynamic.progress": "%{percent} tamamlandı", "dynamic.coin": "jeton", "dynamic.versus": "{hero} vs {mob}"});
+
+// Stage 21: existing weapon descriptions and dynamic text.
+i18n.register("ru", {"ability.tap": "Каждый третий взмах наносит двойной урон.", "ability.pistol": "Лёгкий и точный. Срывай атаки противника.", "ability.rifle": "Непрерывная очередь, пока держишь палец.", "ability.shotgun": "Семь дробинок. Направь их в центр цели.", "ability.grenade": "Летит по дуге. Взрыв задевает цель даже рядом.", "ability.awp": "При срыве атаки урон утраивается.", "ability.flamethrower": "Поджигает цель. Огонь действует ещё 2 секунды.", "ability.firework": "Разноцветные ракеты.", "ability.sawlauncher": "Диск возвращается и задевает цель второй раз.", "ability.tesla": "Непрерывная электрическая дуга.", "ability.minigun": "Разгоняется за секунду непрерывного огня.", "ability.tank": "Прочный корпус вдвое снижает входящий урон.", "ability.sonic": "Каждый четвёртый импульс втрое сильнее.", "ability.railgun": "Непрерывный луч усиливается при контакте с целью.", "ability.bottles": "Стекло разлетается при ударе.", "ability.rpg": "Взрыв ракеты.", "ability.acid": "Облако наносит дополнительный урон.", "ability.portal": "Портал схлопывается и наносит урон в области.", "ability.airstrike": "Бомбы падают сверху.", "ability.thunder": "Сотрясение задерживает ответный удар."});
+i18n.register("en", {"ability.tap": "Every third swing deals double damage.", "ability.pistol": "Light and accurate. Interrupt enemy attacks.", "ability.rifle": "Fires continuously while held.", "ability.shotgun": "Seven pellets. Aim at the center of the target.", "ability.grenade": "Flies in an arc. Nearby targets take blast damage.", "ability.awp": "Interrupting an attack triples damage.", "ability.flamethrower": "Ignites the target for another 2 seconds.", "ability.firework": "Multicolored rockets.", "ability.sawlauncher": "The disc returns and hits the target again.", "ability.tesla": "Continuous electric arc.", "ability.minigun": "Reaches full speed after one second of continuous fire.", "ability.tank": "Sturdy armor halves incoming damage.", "ability.sonic": "Every fourth pulse is three times stronger.", "ability.railgun": "Continuous beam grows stronger on contact.", "ability.bottles": "Glass shatters on impact.", "ability.rpg": "Rocket explosion.", "ability.acid": "The cloud deals extra damage.", "ability.portal": "The portal collapses and deals area damage.", "ability.airstrike": "Bombs fall from above.", "ability.thunder": "The shock delays the counterattack."});
+i18n.register("tr", {"ability.tap": "Her üçüncü savuruş iki kat hasar verir.", "ability.pistol": "Hafif ve isabetli. Düşman saldırılarını kes.", "ability.rifle": "Basılı tuttuğun sürece ateş eder.", "ability.shotgun": "Yedi saçma. Hedefin merkezine nişan al.", "ability.grenade": "Yay çizerek uçar. Patlama yakındaki hedefe de hasar verir.", "ability.awp": "Saldırıyı kesmek hasarı üç katına çıkarır.", "ability.flamethrower": "Hedefi tutuşturur. Ateş 2 saniye daha sürer.", "ability.firework": "Renkli roketler.", "ability.sawlauncher": "Disk geri döner ve hedefe tekrar vurur.", "ability.tesla": "Kesintisiz elektrik arkı.", "ability.minigun": "Kesintisiz ateşin bir saniyesinde hızlanır.", "ability.tank": "Sağlam zırh alınan hasarı yarıya indirir.", "ability.sonic": "Her dördüncü darbe üç kat güçlüdür.", "ability.railgun": "Kesintisiz ışın hedefe temas edince güçlenir.", "ability.bottles": "Cam çarpınca parçalanır.", "ability.rpg": "Roket patlaması.", "ability.acid": "Bulut ek hasar verir.", "ability.portal": "Portal kapanır ve alan hasarı verir.", "ability.airstrike": "Bombalar yukarıdan düşer.", "ability.thunder": "Sarsıntı karşı saldırıyı geciktirir."});
+function localizeUiTree(root) {
+  if (!root || i18n.language === "ru") return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    if (node.parentElement?.closest('script,style')) continue;
+    const raw = node.nodeValue;
+    const key = uiTextKeys.get(raw) || uiTextKeys.get(raw.trim()) || uiTextKeys.get(raw.trim() + " ");
+    if (key) node.nodeValue = raw.replace(raw.trim(), i18n.t(key).trim());
+    else if (/^Пройдено \d+%$/.test(raw.trim())) node.nodeValue = i18n.t('dynamic.progress', {percent: raw.match(/\d+/)[0]});
+  }
+  for (const el of root.querySelectorAll('[alt],[aria-label],[title]')) {
+    for (const attr of ['alt','aria-label','title']) {
+      const key = uiTextKeys.get(el.getAttribute(attr));
+      if (key) el.setAttribute(attr, i18n.t(key));
+    }
+  }
+}
+uiTextKeys.set("Монеты", "static.Coins"); i18n.register("ru", {"static.Coins":"Монеты"}); i18n.register("en", {"static.Coins":"Coins"});
+uiTextKeys.set("Задания", "static.Tasks"); i18n.register("ru", {"static.Tasks":"Задания"}); i18n.register("en", {"static.Tasks":"Tasks"});
+uiTextKeys.set("Закрыть", "static.Close"); i18n.register("ru", {"static.Close":"Закрыть"}); i18n.register("en", {"static.Close":"Close"});
+uiTextKeys.set("Загружаем шахту…", "static.Loading mine\u2026"); i18n.register("ru", {"static.Loading mine\u2026":"Загружаем шахту…"}); i18n.register("en", {"static.Loading mine\u2026":"Loading mine\u2026"});
+uiTextKeys.set("Майнеры против монстров", "static.Miners vs. Monsters"); i18n.register("ru", {"static.Miners vs. Monsters":"Майнеры против монстров"}); i18n.register("en", {"static.Miners vs. Monsters":"Miners vs. Monsters"});
+i18n.register("tr", {"static.Coins":"Jetonlar","static.Tasks":"Görevler","static.Close":"Kapat","static.Loading mine…":"Maden yükleniyor…","static.Miners vs. Monsters":"Madenciler ve Canavarlar"});
+const cash = (n) => '<img src="' + asset('assets/ui/coin.webp') + '" alt="' + i18n.t('dynamic.coin') + '">' + fmt(n);
+const fmt = (n) => i18n.number(n);
 const tabs = { shop: 'Оружие', quests: 'Бонусы', book: 'Прогресс', store: 'Донат', rating: 'Рейтинг' };
 class UI {
   constructor(game) {
@@ -3680,22 +3912,22 @@ class UI {
     const w = weaponById(s.equipped, s.power),
       a = sys.slot(),
       m = monsterAt(stage),
-      hero = minerAtStage(stage).name;
+      hero = minerLabel(minerAtStage(stage));
     const sig = [s.practice, stage, s.equipped, s.owned.join(), lap(s.kills)].join('/');
     if (sig !== this.signature) {
       this.signature = sig;
       put(
         'level',
         s.practice
-          ? (s.secretBoss ? 'Секретный босс • Выйти' : 'Тренировка • Выйти')
-          : (lap(s.kills) ? 'Круг ' + (1 + lap(s.kills)) + '  •  ' : '') +
-              (m.boss ? 'Босс ' : 'Уровень ') +
+          ? (s.secretBoss ? i18n.t('ui.en17.5') : i18n.t('ui.en17.6'))
+          : (lap(s.kills) ? i18n.t('ui.en17.7') + (1 + lap(s.kills)) + '  •  ' : '') +
+              (m.boss ? i18n.t('ui.en17.8') : i18n.t('ui.en17.9')) +
               (stage + 1) +
               ' / 25',
       );
-      put('versus', hero + ' vs ' + m.name);
+      put('versus', i18n.t('dynamic.versus', {hero, mob:monsterLabel(m)}));
       put('hero', hero);
-      put('mob', m.name);
+      put('mob', monsterLabel(m));
       $('held').src = thumb(w.id);
       $('held').classList.toggle('rail', w.id === 'railgun');
       $('ammo').querySelector('svg').style.visibility = w.magazine ? 'visible' : 'hidden';
@@ -3709,12 +3941,12 @@ class UI {
           '<button data-equip="' +
           g.id +
           '" title="' +
-          g.name +
+          weaponLabel(g) +
           '" class="' +
           (w.id === g.id ? 'selected' : locked ? 'locked' : '') +
           '">' +
           pic(g.id) +
-          (locked ? '<svg><use href="#lock"/></svg>Ур. ' + g.level : g.name) +
+          (locked ? '<svg><use href="#lock"/></svg>' + i18n.t('ui.en17.10') + g.level : weaponLabel(g)) +
           '</button>'
         );
       }).join('');
@@ -3739,10 +3971,10 @@ class UI {
     $('h2').classList.toggle('long', hpText.length > 15);
     $('ammo').classList.toggle('nuke-hud', w.id === 'nuke');
     $('ammo').disabled = s.noReload || !w.magazine || a.ammo === w.magazine || !!a.loading;
-    put('load', s.noReload && w.magazine ? '∞' : a.loading ? a.loading.toFixed(1) + ' с' : w.id === 'railgun' ? Math.ceil(a.ammo) + '%' : w.magazine ? a.ammo + ' / ' + w.magazine : w.id==='nuke'?'':'Меч');
+    put('load', s.noReload && w.magazine ? '∞' : a.loading ? i18n.number(a.loading, {minimumFractionDigits:1, maximumFractionDigits:1}) + i18n.t('ui.en17.11') : w.id === 'railgun' ? Math.ceil(a.ammo) + '%' : w.magazine ? a.ammo + ' / ' + w.magazine : w.id==='nuke'?'':i18n.t('ui.en17.12'));
     const n = damage(s, w.id),
       display = n < 10 ? String(Math.round(n * 10) / 10).replace('.', ',') : fmt(Math.round(n));
-    put('stat', w.id==='nuke'?'Ядерка':(w.pellets > 1 ? w.pellets + ' × ' : '') + display + ' урона');
+    put('stat', w.id==='nuke'?i18n.t('ui.en17.13'):(w.pellets > 1 ? w.pellets + ' × ' : '') + display + i18n.t('ui.en17.14'));
     $('stat').classList.toggle('long', $('stat').textContent.length > 11);
     $('stat').classList.toggle('dense', $('stat').textContent.length > 13);
     $('load').classList.toggle('long', $('load').textContent.length >= 8);
@@ -3754,14 +3986,14 @@ class UI {
     $('ammo').style.setProperty('--value', 100 * frac + '%');
     const full = s.power >= cap(s),
       cost = price(s);
-    put('buff', s.practice ? 'Выйти' : full ? 'Сила ' + s.power : 'ПРОКАЧКА');
+    put('buff', s.practice ? i18n.t('ui.en17.15') : full ? i18n.t('ui.en17.16') + s.power : i18n.t('ui.en17.17'));
     $('priceLine').classList.toggle('info', full || !!s.practice);
     put(
       'cost',
-      s.practice ? 'В кампанию' : full ? (s.power === MAX_POWER ? 'Максимум' : 'После победы') : fmt(cost),
+      s.practice ? i18n.t('ui.en17.18') : full ? (s.power === MAX_POWER ? i18n.t('ui.en17.19') : i18n.t('ui.en17.20')) : fmt(cost),
     );
     $('cost').classList.toggle('long', !full && cost >= 10000);
-    $('power').title = s.practice ? 'Вернуться в кампанию' : 'Урон всего арсенала +10%';
+    $('power').title = s.practice ? i18n.t('ui.en17.21') : i18n.t('ui.en17.22');
     $('power').disabled = !s.practice && (full || cost > s.coins || sys.locked);
   }
   open(tab, focus) {
@@ -3769,7 +4001,7 @@ class UI {
       { main: s, net } = g;
     if (g.s.practice && tab !== 'menu') {
       if (tab === 'book') g.exit();
-      else this.toast('Сначала выйди из тренировки');
+      else this.toast(i18n.t('ui.en17.23'));
       return;
     }
     if (g.busy || g.sys.locked) return;
@@ -3782,14 +4014,14 @@ class UI {
     this.draw();
     put(
       'heading',
-      tab === 'menu' ? 'Пауза' : tab === 'shop' ? 'Магазин' : tabs[tab],
+      tab === 'menu' ? i18n.t('ui.en17.24') : tab === 'shop' ? i18n.t('ui.en17.25') : i18n.t(uiTextKeys.get(tabs[tab])),
     );
     $('tabs').hidden = tab === 'menu';
     $('tabs').innerHTML = Object.entries(tabs)
 
       .map(
         ([k, v]) =>
-          '<button class="' + (k === tab ? 'selected' : '') + '" data-tab="' + k + '">' + v + '</button>',
+          '<button class="' + (k === tab ? 'selected' : '') + '" data-tab="' + k + '">' + i18n.t(uiTextKeys.get(v)) + '</button>',
       )
       .join('');
     const wasMaster = mastered(s);
@@ -3799,28 +4031,28 @@ class UI {
       const full = s.power >= cap(s);
       html = `<div class="boost"><b>Уровень: <strong class="power-level">${s.power}</strong></b><span>+10% урона · больше боезапас · быстрее перезарядка</span>
       <button data-action="up" class="gold" ${full || s.coins < price(s) ? 'disabled' : ''}>
-      ${full ? (s.power === MAX_POWER ? 'Максимум' : 'После победы') : $('power').querySelector('svg').outerHTML + cash(price(s))}</button></div><div class="armory">`;
+      ${full ? (s.power === MAX_POWER ? i18n.t('ui.en17.19') : i18n.t('ui.en17.20')) : $('power').querySelector('svg').outerHTML + cash(price(s))}</button></div><div class="armory">`;
       for (const w of [...WEAPONS, ...(s.owned.includes('nuke')?[NUKE]:[]), ...(s.owned.includes('magnet')?[weaponById('magnet')]:[])]) {
         const owned = s.owned.includes(w.id),
           active = w.id === s.equipped,
           master = w.id === 'tank' && wasMaster;
         html += `<article id="card-${w.id}" class="tile ${master ? 'master' : ''} ${active ? 'using' : owned ? '' : 'later'}">
-          <b>${master ? 'Салютный танк' : w.name}</b>
+          <b${w.desc ? ' title="' + i18n.t('ability.' + w.id) + '"' : ''}>${master ? i18n.t('ui.en17.28') : weaponLabel(w)}</b>
           <div class="art">${pic(w.id)}</div>
-          <small>${w.id==='nuke'?'Ядерка':(w.pellets > 1 ? '7 × ' : '')+fmt(Math.round(damage(s,w.id)*10)/10)+' урона'}</small>
-          <button data-equip="${w.id}" class="${active ? 'chosen' : owned ? 'gold' : 'closed'}" ${active || !owned ? 'disabled' : ''}>${active ? 'ВЫБРАНО' : owned ? 'Выбрать' : '<svg><use href="#lock"/></svg>Ур. ' + w.level}</button></article>`;
+          <small>${w.id==='nuke'?i18n.t('ui.en17.13'):(w.pellets > 1 ? '7 × ' : '')+fmt(Math.round(damage(s,w.id)*10)/10)+i18n.t('ui.en17.14')}</small>
+          <button data-equip="${w.id}" class="${active ? 'chosen' : owned ? 'gold' : 'closed'}" ${active || !owned ? 'disabled' : ''}>${active ? i18n.t('ui.en17.29') : owned ? i18n.t('ui.en17.30') : '<svg><use href="#lock"/></svg>' + i18n.t('ui.en17.10') + w.level}</button></article>`;
       }
       html += '</div>';
     } else if (tab === 'book') {
       const p = progress(s);
       const stats = [
-        ['Победы', p.wins, 25],
-        ['Оружие', p.items, WEAPONS.length],
-        ['Бонусы', p.goals, 4],
+        [i18n.t('ui.en17.31'), p.wins, 25],
+        [i18n.t('ui.en17.0'), p.items, WEAPONS.length],
+        [i18n.t('ui.en17.1'), p.goals, 4],
       ];
-      html = `<div class="summary"><div><b>Пройдено ${p.percent}%</b><div class="bar"><i style="width:${p.percent}%"></i></div></div>
+      html = `<div class="summary"><div><b>${i18n.t('dynamic.progress', {percent:p.percent})}</b><div class="bar"><i style="width:${p.percent}%"></i></div></div>
         <div class="steps">${stats.map(([label, n, max]) => `<span>${label}<b>${n} / ${max}</b></span>`).join('')}</div></div>
-        <div class="reward ${wasMaster ? 'won' : ''}">${pic('nuke')}<div><b>${wasMaster ? 'ЯДЕРКА ОТКРЫТА!' : 'За 100% — ядерка'}</b>
+        <div class="reward ${wasMaster ? 'won' : ''}">${pic('nuke')}<div><b>${wasMaster ? i18n.t('ui.en17.33') : i18n.t('ui.en17.34')}</b>
         ${wasMaster ? '' : '<p>Пройди 25 уровней, открой всё оружие и забери каждый из четырёх бонусов хотя бы раз.</p>'}</div>
         ${wasMaster ? '<button class="gold" data-equip="nuke">Выбрать</button>' : ''}</div>
         <h2>Пройденные бои</h2><p>Нажми на побеждённого моба для тренировки без наград.</p><div class="book">`;
@@ -3831,8 +4063,8 @@ class UI {
           continue;
         }
         const open = m.stage < s.kills || (magnetQA && m.stage === 0);
-        html += `<button data-practice="${m.stage}" ${open ? '' : 'disabled'}><span>${m.stage === 25 ? 'СЕКРЕТНЫЙ' : m.stage + 1}${m.boss ? ' БОСС' : ''}</span>
-          <img loading="lazy" src="${asset(MANIFEST[m.sprite].url)}" alt="">${m.stage === 25 ? (open ? m.name : 'Херобрин • Супернабор') : m.stage > s.kills ? '???' : m.name}</button>`;
+        html += `<button data-practice="${m.stage}" ${open ? '' : 'disabled'}><span>${m.stage === 25 ? i18n.t('ui.en17.40') : m.stage + 1}${m.boss ? i18n.t('ui.en17.41') : ''}</span>
+          <img loading="lazy" src="${asset(MANIFEST[m.sprite].url)}" alt="">${m.stage === 25 ? (open ? monsterLabel(m) : i18n.t('ui.en17.42')) : m.stage > s.kills ? '???' : monsterLabel(m)}</button>`;
       }
       html += '</div>';
     } else if (tab === 'quests') {
@@ -3847,16 +4079,16 @@ class UI {
         '<div class="row"><b>Бонусы дня</b><span>Обновление в 00:00 МСК</span></div><div class="tasks">' +
         [0,13,19,1,3,16,4,9,17,14,2,10,5,7,6,8,15,18,11,12]
           .map(
-            i => { const q = goals[i]; return `<article class="tile ${q.ready && !q.got ? 'ready' : ''}"><b>${q.name}</b><div class="art">${icons[[0,1,2,3,1,1,1,2,2,3,3,0,0,1,1,1,2,2,2,3][i]]}</div>
+            i => { const q = goals[i]; return `<article class="tile ${q.ready && !q.got ? 'ready' : ''}"><b>${i18n.t('quest.' + i)}</b><div class="art">${icons[[0,1,2,3,1,1,1,2,2,3,3,0,0,1,1,1,2,2,2,3][i]]}</div>
         <small>${q.value} / ${q.goal}</small>
-        <button class="${q.got ? 'chosen' : q.ready ? 'gold' : 'closed'}" data-claim="${i}" ${q.got || !q.ready ? 'disabled' : ''}>${q.got ? 'Получено' : cash(q.amount)}</button></article>`; },
+        <button class="${q.got ? 'chosen' : q.ready ? 'gold' : 'closed'}" data-claim="${i}" ${q.got || !q.ready ? 'disabled' : ''}>${q.got ? i18n.t('ui.en17.45') : cash(q.amount)}</button></article>`; },
           )
           .join('') +
         '</div>';
     } else if (tab === 'rating') {
       html = `<div class="row"><b>Твои очки</b><b>${fmt(score(s))}</b></div>
         <p>Победа приносит 100 очков, босс даёт ещё 250. За полный круг — 4 000 очков.</p>
-        <div class="rating-switch"><button data-rating="all" class="${!this.weekly ? 'gold' : ''}">За всё время</button><button data-rating="week" class="${this.weekly ? 'gold' : ''}">За неделю</button></div><div class="row"><b>${this.weekly ? 'Очки за неделю' : 'Общий рейтинг'}</b><b>${fmt(this.weekly ? Math.max(0,score(s)-s.extra.weekBase) : score(s))}</b></div><div id="leaders">Загружаем рейтинг…</div>`;
+        <div class="rating-switch"><button data-rating="all" class="${!this.weekly ? 'gold' : ''}">За всё время</button><button data-rating="week" class="${this.weekly ? 'gold' : ''}">За неделю</button></div><div class="row"><b>${this.weekly ? i18n.t('ui.en17.50') : i18n.t('ui.en17.51')}</b><b>${fmt(this.weekly ? Math.max(0,score(s)-s.extra.weekBase) : score(s))}</b></div><div id="leaders">Загружаем рейтинг…</div>`;
       const request = (this.ratingRead = (this.ratingRead || 0) + 1);
       net.top(this.weekly).then((data) => {
         const list = $('leaders');
@@ -3865,13 +4097,13 @@ class UI {
         list.textContent = data?.entries?.length
           ? ''
           : data
-            ? 'Пока нет результатов.'
+            ? i18n.t('ui.en17.53')
             : net.sdk
-              ? 'Рейтинг временно недоступен.'
-              : 'Общий рейтинг доступен в Яндекс Играх.';
+              ? i18n.t('ui.en17.54')
+              : i18n.t('ui.en17.55');
         if (net.auth && data?.userRank > 0) {
           const rank = document.createElement('p');
-          rank.textContent = 'Ваше место: ' + fmt(data.userRank);
+          rank.textContent = i18n.t('ui.en17.56') + fmt(data.userRank);
           list.append(rank);
         }
         for (const entry of data?.entries || []) {
@@ -3881,7 +4113,7 @@ class UI {
             name = document.createElement('span'),
             val = document.createElement('b');
           place.textContent = entry.rank;
-          name.textContent = entry.player?.publicName || 'Игрок';
+          name.textContent = entry.player?.publicName || i18n.t('ui.en17.57');
           val.textContent = fmt(entry.score);
           row.append(place, name, val);
           list.append(row);
@@ -3889,12 +4121,12 @@ class UI {
       });
     } else if (tab === 'store') {
       const offers = [
-        ['coins1500','1 500 монет','coins-small',9],
-        ['coins5000','5 000 монет','coins-medium',29],
-        ['coins10000','10 000 монет','coins-large',69],
-        ['noads','Без рекламы навсегда','no-ads',49],
-        [s.noAds && !s.superPack ? 'superupgrade' : 'superpack','Супернабор','',s.noAds && !s.superPack ? 50 : 99],
-        ['noreload','Всё оружие','infinity',19]
+        ['coins1500',i18n.t('ui.en17.58'),'coins-small',9],
+        ['coins5000',i18n.t('ui.en17.59'),'coins-medium',29],
+        ['coins10000',i18n.t('ui.en17.60'),'coins-large',69],
+        ['noads',i18n.t('ui.en17.61'),'no-ads',49],
+        [s.noAds && !s.superPack ? 'superupgrade' : 'superpack',i18n.t('ui.en17.39'),'',s.noAds && !s.superPack ? 50 : 99],
+        ['noreload',i18n.t('ui.en17.62'),'infinity',19]
       ];
       const img = (path) => `<img src="${asset(path)}" alt="">`;
       const storeImg = (name) => img('assets/store/'+name+'.webp');
@@ -3902,7 +4134,7 @@ class UI {
         const product = net.catalog.find(p=>p.id===id);
         const owned = i===3 ? s.noAds : i===4 ? s.superPack : i===5 ? s.noReload : false;
         const art = i===4 ? '<div class="bundle-items"><div>'+img('assets/monsters/herobrine.webp')+'<small>Херобрин</small></div><strong>+</strong><div>'+storeImg('magnet')+'<small>Магнитная пушка</small></div><strong>+</strong><div>'+storeImg('no-ads')+'<small>Без рекламы навсегда</small></div></div>' : '<div class="art donation-art">'+(i===5?img('assets/special/minigun.webp'):'')+storeImg(icon)+'</div>';
-        return `<article class="tile donation-card ${i===4?'donation-bundle':''} ${i===5?'donation-reload':''}"><b>${name}${i===5?'<br>Без перезарядки':''}</b>${art}<button class="gold" ${product&&!owned?'data-pay="'+id+'"':'disabled'}>${owned?'Куплено':product?String(product.price).replace(/[&<>]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch])):'Недоступно'}</button></article>`;
+        return `<article class="tile donation-card ${i===4?'donation-bundle':''} ${i===5?'donation-reload':''}"><b>${name}${i===5?'<br>Без перезарядки':''}</b>${art}<button class="gold" ${product&&!owned?'data-pay="'+id+'"':'disabled'}>${owned?i18n.t('ui.en17.65'):product?String(product.price).replace(/[&<>]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch])):i18n.t('ui.en17.66')}</button></article>`;
       }).join('')+'</div>';
       if (net.sdk?.adv?.showRewardedVideo)
         html +=
@@ -3912,14 +4144,15 @@ class UI {
     } else {
       html =
         '<div class="center"><h2>Как играть</h2><p>Нажми на моба или удерживай для серии ударов. Попади в кольцо, когда появятся четыре пульсирующие метки, чтобы прервать атаку. При потере всех ОЗ герой отдыхает 1,6 секунды.</p><p>Выбери оружие на панели. Нажми на патроны для перезарядки. Каждое улучшение даёт +10% урона всему арсеналу, увеличивает скорострельность до +50%, запас патронов и сокращает перезарядку до установленных пределов. За каждый бой доступны два новых улучшения до предела силы. Новое оружие открывается бесплатно.</p><p>На клавиатуре — 1–9, R и Esc.</p><p>' +
-        (g.save.local ? 'Игра сохраняется на устройстве.' : 'Локальное сохранение недоступно.') +
+        (g.save.local ? i18n.t('ui.en17.73') : i18n.t('ui.en17.74')) +
         '</p><button class="gold play" data-action="resume">Продолжить</button></div>';
     }
     $('content').innerHTML = html;
+    localizeUiTree($('content'));
     $('content').scrollTop = pos;
     document.querySelectorAll('.yan').forEach((el, i) => {
       if (net.catalog[i]?.icon) el.src = net.catalog[i].icon;
-      else el.replaceWith(document.createTextNode('Ян'));
+      else el.replaceWith(document.createTextNode(i18n.t('ui.en17.96')));
     });
     if (focus) {
       const card = $('card-' + focus);
@@ -3952,6 +4185,7 @@ const limit = (promise, ms = 4500) =>
 class YandexServices {
   constructor() {
     this.uid = 'local';
+    this.lang = 'ru';
     this.catalog = [];
     this.cloud = false;
     this.paused = false;
@@ -3962,6 +4196,7 @@ class YandexServices {
     return Math.floor(this.sdk?.serverTime?.() || Date.now());
   }
   async init(pause) {
+    this.lang = applyGameLanguage();
     try {
       if (!window.YaGames) {
         if (location.hostname.endsWith('.github.io') || globalThis.__pack || ['localhost', '127.0.0.1', ''].includes(location.hostname)) return;
@@ -3976,7 +4211,7 @@ class YandexServices {
         );
       }
       const sdk = (this.sdk = await limit(window.YaGames.init()));
-      this.lang = sdk.environment?.i18n?.lang || 'ru';
+      this.lang = applyGameLanguage(sdk.environment?.i18n?.lang);
       for (const name of ['game_api_pause', 'game_api_resume'])
         sdk.on?.(name, () => {
           this.paused = name === 'game_api_pause';
@@ -4202,6 +4437,7 @@ function pause() {
     if (g.main) save.write(g.main);
   }
   g.paused = paused;
+  audio.setMusicAllowed(!paused);
   net.gameplay(!paused);
   last = 0;
   acc = 0;
@@ -4309,7 +4545,7 @@ async function choose(id) {
   const loaded = await assets.loadWeapon(id);
   if (token !== switchToken || g.s !== s || g.busy || sys.locked) return;
   if (!loaded || (Array.isArray(loaded) && !loaded[0])) {
-    ui.toast('Не удалось загрузить. Выбери ещё раз');
+    ui.toast(i18n.t('ui.en17.76'));
     return;
   }
   if (!equip(s, id)) return;
@@ -4351,6 +4587,7 @@ function showDefeat() {
     <button id="defeat-revive" disabled>Продолжить за рекламу</button>
     <button id="defeat-restart">Начать с первого уровня</button>
     <p class="defeat-preserved">Ваши покупки, монеты и улучшения сохранятся</p>`;
+  localizeUiTree(dialog);
   const revive = dialog.querySelector('#defeat-revive');
   const restart = dialog.querySelector('#defeat-restart');
   const status = document.createElement('p');
@@ -4364,7 +4601,7 @@ function showDefeat() {
     pending = true;
     revive.disabled = true;
     restart.disabled = true;
-    status.textContent = 'Загрузка рекламы…';
+    status.textContent = i18n.t('ui.en17.81');
     const state = g.s;
     const finish = rewarded => {
       if (!pending) return;
@@ -4373,7 +4610,7 @@ function showDefeat() {
       if (!rewarded) {
         revive.disabled = false;
         restart.disabled = false;
-        status.textContent = 'Награда не получена. Попробуйте ещё раз.';
+        status.textContent = i18n.t('ui.en17.82');
         return;
       }
       state.hero = 100;
@@ -4405,7 +4642,7 @@ function showDefeat() {
       persist();
     } catch (error) {
       Object.assign(state, previous);
-      status.textContent = 'Не удалось загрузить первый уровень. Попробуйте ещё раз.';
+      status.textContent = i18n.t('ui.en17.83');
       console.warn('Restart failed', error);
       restart.disabled = false;
       revive.disabled = !available;
@@ -4550,7 +4787,7 @@ function wire() {
         audio.play('buy');
         persist();
         ui.open('quests');
-        ui.toast(!wasMaster && mastered(g.main) ? 'Открыта ядерка!' : '+' + amount + ' мон.');
+        ui.toast(!wasMaster && mastered(g.main) ? i18n.t('ui.en17.84') : '+' + amount + i18n.t('ui.en17.85'));
       }
       return;
     }
@@ -4567,7 +4804,7 @@ function wire() {
         (ok) => {
           g.busy = false;
           ui.open('store');
-          ui.toast(ok ? '+' + value + ' мон.' : 'Видео не завершено');
+          ui.toast(ok ? '+' + value + i18n.t('ui.en17.85') : i18n.t('ui.en17.86'));
         },
       );
     }
@@ -4581,7 +4818,7 @@ function wire() {
         g.s.noAds = g.main.noAds; g.s.noReload = g.main.noReload; g.s.superPack = g.main.superPack; g.s.hasHerobrine = g.main.hasHerobrine;
         if (g.main.owned.includes('magnet') && !g.s.owned.includes('magnet')) g.s.owned.push('magnet');
       }
-      ui.toast(ok ? 'Покупка получена' : 'Покупка не подтверждена');
+      ui.toast(ok ? i18n.t('ui.en17.87') : i18n.t('ui.en17.88'));
     }
   };
   window.onresize = () => {
@@ -4618,12 +4855,13 @@ async function boot() {
   const fontsReady = Promise.race([document.fonts?.ready || Promise.resolve(), new Promise(r => setTimeout(r, 2000))]);
   preload(0);
   assets.loadWeapon('tap');
-  $('splash').querySelector('span').textContent = 'Подключаем сервисы…';
+  $('splash').querySelector('span').textContent = i18n.t('ui.en17.89');
   await net.init(pause);
-  $('splash').querySelector('span').textContent = 'Загружаем сохранение…';
+  localizeUiTree(document.body);
+  $('splash').querySelector('span').textContent = i18n.t('ui.en17.90');
   g.s = g.main = m8.unlock(await save.load());
-  audio.enabled = g.main.sound = true;
-  $('splash').querySelector('span').textContent = 'Загружаем сцену…';
+  audio.setEnabled(g.main.sound);
+  $('splash').querySelector('span').textContent = i18n.t('ui.en17.91');
 
   today(g.main, day(net.now()));
   await Promise.all([loadStage(), fontsReady]);
@@ -4642,8 +4880,8 @@ async function boot() {
   requestAnimationFrame(tick);
   net.ready();
   pause();
-  if (save.migrated) ui.toast('Прогресс перенесён');
-  else if (net.sdk && !net.cloud) ui.toast('Облако недоступно. Играем локально');
+  if (save.migrated) ui.toast(i18n.t('ui.en17.92'));
+  else if (net.sdk && !net.cloud) ui.toast(i18n.t('ui.en17.93'));
   net.submit(score(g.main));
   net.submitWeekly(g.main);
   net.store(g.main, save).then(() => {
@@ -4653,7 +4891,7 @@ async function boot() {
 }
 boot().catch((err) => {
   console.error(err);
-  $('splash').querySelector('span').textContent = 'Ошибка запуска: ' + (err?.message || String(err));
+  $('splash').querySelector('span').textContent = i18n.t('ui.en17.94') + (err?.message || String(err));
 });
 
 return {};})();
