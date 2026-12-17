@@ -1,6 +1,6 @@
 (()=>{
-// Temporary TEST access on all hosts; disable before public release.
-const MAGNET_QA_ENABLED = true;
+// Public-release defaults: premium access requires the purchased superpack.
+const MAGNET_QA_ENABLED = false;
 const magnetQA = MAGNET_QA_ENABLED;
 const m1=(()=>{
 // Original animation 76, atlas coordinates in playback order.
@@ -403,6 +403,7 @@ class AudioBus {
     this.enabled = true;
     this.cache = new Map();
     this.loading = new Map();
+    this.retryAudioAt = new Map();
     this.nodes = new Set();
     this.last = {};
     this.epoch = 0;
@@ -439,7 +440,7 @@ class AudioBus {
       limiter.connect(ctx.destination);
       this.limiter = limiter;
       if (this.death) this.load(this.death);
-      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload', 'menuClick', 'weaponPickup']) this.load(id);
+      for (const id of ['alert', 'tap', 'burst', 'buy', 'reload', 'menuClick', 'weaponPickup', 'portal', 'portalBoom']) this.load(id);
     } catch {}
   }
   unlock() {
@@ -451,6 +452,7 @@ class AudioBus {
     if (!this.ctx) return;
     if (this.cache.has(id)) return Promise.resolve(this.cache.get(id));
     if (this.loading.has(id)) return this.loading.get(id);
+    if (Date.now() < (this.retryAudioAt.get(id) || 0)) return Promise.resolve(null);
     const name = isVoice(id) ? 'death/' + id.slice(6) : 'audio/' + samples[id];
     const job = (async () => {
       try {
@@ -458,8 +460,10 @@ class AudioBus {
         if (!response.ok) throw Error('Missing audio');
         const buf = await this.ctx.decodeAudioData(await response.arrayBuffer());
         this.cache.set(id, buf);
+        this.retryAudioAt.delete(id);
         return buf;
       } catch {
+        this.retryAudioAt.set(id, Date.now() + 2000);
         return null;
       } finally {
         this.loading.delete(id);
@@ -515,9 +519,31 @@ class AudioBus {
     g.linearRampToValueAtTime(0, t + duration);
     n.stop(t + duration + 0.006);
   }
+  portalSound(field) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running' || field.collapsed) return;
+    if (field.sound && !field.sound.ending && this.nodes.has(field.sound)) return;
+    const buf = this.cache.get('portal');
+    if (!buf) { this.load('portal'); return; }
+    if (!this.admit('portal', true)) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const n = ctx.createBufferSource();
+    n.buffer = buf;
+    n.loop = true;
+    n.portalField = field;
+    const gain = this.track(n, 'portal', 0);
+    gain.setValueAtTime(0, t);
+    gain.linearRampToValueAtTime(.26, t + .055);
+    field.sound = n;
+    n.start(t, Math.max(0, field.age) % buf.duration);
+  }
+  endPortalSound(field) {
+    const n = field.sound;
+    field.sound = null;
+    if (n && this.nodes.has(n)) this.finish(n, .08);
+  }
   stopLoops() {
     this.sequence++;
-    for (const n of this.nodes) if (n.loop) this.finish(n, 0.066);
+    for (const n of this.nodes) if (n.loop && !n.portalField) this.finish(n, 0.066);
   }
   stop(keepUI = false) {
     this.keepUI = keepUI;
@@ -546,7 +572,7 @@ class AudioBus {
     const ctx = this.ctx,
       t = ctx.currentTime;
     if (loop && Array.from(this.nodes).some((n) => n.key === id && n.loop && !n.ending)) return;
-    if (t - (this.last[id] ?? -10) < 0.026 && !isVoice(id)) return;
+    if (t - (this.last[id] ?? -10) < 0.026 && !isVoice(id) && id !== 'portalBoom') return;
     this.last[id] = t;
     const buf = this.cache.get(id);
     if (buf) return this.start(id, buf, volume, loop);
@@ -554,12 +580,13 @@ class AudioBus {
       seq = this.sequence;
     this.load(id).then((buffer) => {
       if ((epoch !== this.epoch && !(['menuClick','buy','weaponPickup'].includes(id) && this.keepUI)) || !this.enabled || (loop && seq !== this.sequence)) return;
-      if (!loop && !isVoice(id) && id !== 'burst' && ctx.currentTime - t > 0.25) return;
+      if (!loop && !isVoice(id) && id !== 'burst' && ctx.currentTime - t > (id === 'portalBoom' ? 0.75 : 0.25)) return;
       if (buffer) this.start(id, buffer, volume, loop);
       else if (id !== 'railgun') this.pulse('fallback', 0.08);
     });
   }
   priority(key, loop = false) {
+    if (key === 'portal' || key === 'portalBoom') return 5;
     if (['nukeBoom', 'nuke', 'alert', 'burst'].includes(key)) return 4;
     if (isVoice(key) || key.endsWith('Boom') || loop) return 3;
     if (['menuClick', 'weaponPickup', 'buy', 'reload'].includes(key)) return 2;
@@ -569,11 +596,13 @@ class AudioBus {
     const active = [...this.nodes].filter(n => !n.ending);
     const priority = this.priority(key, loop);
     const same = active.filter(n => n.key === key);
-    const limit = loop || ['nuke', 'nukeBoom', 'alert'].includes(key) ? 1 : key === 'tesla' ? 3 : 4;
+    const limit = key === 'portal' ? 4 : loop || ['nuke', 'nukeBoom', 'alert'].includes(key) ? 1 : key === 'tesla' ? 3 : 4;
     if (same.length >= limit) return false;
     // Bound fading tails too; reserve four slots for important effects.
-    if (this.nodes.size >= 28) return false;
-    if (active.length < (priority >= 3 ? 24 : 20)) return true;
+    // Reserve four additional bounded slots exclusively for portal audio.
+    const portal = key === 'portal' || key === 'portalBoom';
+    if (this.nodes.size >= (portal ? 32 : 28)) return false;
+    if (active.length < (portal ? 28 : priority >= 3 ? 24 : 20)) return true;
     const victim = active.filter(n => !n.loop && this.priority(n.key) < priority)
       .sort((a,b) => this.priority(a.key) - this.priority(b.key) || a.startedAt - b.startedAt)[0];
     if (!victim) return false;
@@ -596,6 +625,8 @@ class AudioBus {
     this.nodes.add(n);
     n.onended = () => {
       this.nodes.delete(n);
+      if (n.portalField?.sound === n) n.portalField.sound = null;
+      n.portalField = null;
       if (this.alertNode === n) this.alertNode = null;
       n.disconnect();
       gain.disconnect();
@@ -1078,11 +1109,10 @@ class SaveManager {
     // Explicit restarts and revivals supersede older campaign snapshots.
     if (local && remote && (local.runEpoch || 0) !== (remote.runEpoch || 0))
       return (local.runEpoch || 0) > (remote.runEpoch || 0) ? local : remote;
-    if (local && remote && local.kills === remote.kills && local.hp === remote.hp && local.hero !== remote.hero)
+    // A snapshot is an atomic economy/progress record. Prefer the newer one,
+    // rather than rolling back purchases or upgrades based on combat HP.
+    if (local && remote && local.stamp !== remote.stamp)
       return remote.stamp > local.stamp ? remote : local;
-    if (local && remote && remote.kills !== local.kills) return remote.kills > local.kills ? remote : local;
-    if (local && remote && local.kills === remote.kills && local.hp !== remote.hp)
-      return local.hp < remote.hp ? local : remote;
     if (local || remote) return !local || remote?.stamp > local.stamp ? remote : local;
     let old = legacy(parse(this.net.old));
     const owner = get('mvm3.transfer');
@@ -1535,17 +1565,21 @@ const FLIGHT_SECONDS = 2.143125;
 // Physical shots continue along the aim ray; targeted strikes retain their own mechanics.
 // Signed torque from the selected point toward the weapon, bounded for the sprite rig.
 function magnetPullAngle(rx,ry,dx,dy,amount,size) {
+  if(![rx,ry,dx,dy,amount,size].every(Number.isFinite)) return 0;
   const d=Math.hypot(dx,dy);
-  if(d<1 || size<1) return 0;
+  if(!Number.isFinite(d) || d<1 || size<1) return 0;
   const torque=(rx*dy-ry*dx)/(d*size);
   return Math.max(-1.15,Math.min(1.15,torque*3.4))*amount;
 }
 function magnetFlightAngle(m,t) {
-  const time=clamp(t,0,.28);
-  return m.releaseAngle+m.releaseSpin*(1-Math.exp(-2*time))/2;
+  const time=clamp(Number.isFinite(t)?t:0,0,.28);
+  const angle=Number.isFinite(m?.releaseAngle)?m.releaseAngle:0;
+  const spin=Number.isFinite(m?.releaseSpin)?clamp(m.releaseSpin,-8,8):0;
+  return clamp(angle+spin*(1-Math.exp(-2*time))/2,-2.5,2.5);
 }
 // Keep the rotated, deformed sprite above the floor; recovery is a damped visual bounce.
 function magnetFloorPose(width,height,tilt,prep,floor,ceiling,desiredY) {
+  if(![width,height,tilt,prep,floor,ceiling,desiredY].every(Number.isFinite)) return Number.isFinite(desiredY)?desiredY:0;
   const c=Math.cos(tilt),s=Math.sin(tilt);
   const hw=width*(1-.024*prep)/2,hh=height*(1-.06*prep)/2;
   const offsetY=width*prep*.035*s+height*prep*.027*c;
@@ -1554,6 +1588,7 @@ function magnetFloorPose(width,height,tilt,prep,floor,ceiling,desiredY) {
   return Math.min(floor-bottom,Math.max(ceiling-top,desiredY));
 }
 function magnetRecoveryBounce(t,height,amount) {
+  if(![t,height,amount].every(Number.isFinite)) return 0;
   const u=clamp(t/.45,0,1);
   return Math.sin(Math.PI*u)*Math.pow(1-u,2)*height*.16*amount;
 }
@@ -1576,6 +1611,7 @@ class WeaponSystem {
     this.start();
   }
   start() {
+    for (const f of this.portalFields || []) this.audio.endPortalSound(f);
     Object.assign(this, {
       time: 0,
       spin: 0,
@@ -1603,7 +1639,7 @@ class WeaponSystem {
       locked: false,
       buffer: 0,
       global: 0,
-      attackMarks: null, magnet: null, nukeBomb: null, infernoBeam: null, infernoHeat: 0, infernoTick: 0,
+      attackMarks: null, magnet: null, magnetAnchor: null, nukeBomb: null, infernoBeam: null, infernoHeat: 0, infernoTick: 0,
     });
     this.slots = {};
     if (this.held) this.aim = this.r.center;
@@ -1614,6 +1650,7 @@ class WeaponSystem {
   }
   release() {
     this.magnet = null;
+    this.magnetAnchor = null;
     this.infernoBeam = null;
     this.infernoHeat = this.infernoTick = 0;
     this.held = false;
@@ -1628,6 +1665,7 @@ class WeaponSystem {
     return p.x > o.x + 12 && Math.abs(p.y-o.y) <= (p.x-o.x)*2.75;
   }
   press(p) {
+    if(!p || ![p.x,p.y].every(Number.isFinite)) return;
     if (!this.aimAllowed(p)) return;
     this.aim = p;
     if (this.s.equipped === 'magnet' && !this.magnet) this.magnetAnchor = this.r.magnetAnchorAt(p);
@@ -1639,6 +1677,8 @@ class WeaponSystem {
     } else this.buffer = 0.16;
   }
   lift() {
+    this.magnetAnchor = null;
+    if(this.s?.equipped === 'magnet') this.buffer = 0;
     if(this.magnet?.phase==='pull') {
       const m=this.magnet;
       m.phase='throw'; m.elapsed=0; m.from=m.amount;
@@ -1856,6 +1896,7 @@ class WeaponSystem {
     }
     this.stun = Math.max(0, this.stun - dt);
 
+    if(w.id!=='magnet') { this.magnet=null; this.magnetAnchor=null; }
     if(w.id==='magnet') {
       const a=this.slot();
       if(this.held && !this.magnet && !this.stun && a.cd<=0 && !a.loading && this.buffer>0 && this.magnetAnchor) {
@@ -1863,19 +1904,24 @@ class WeaponSystem {
         this.magnetAnchor=null; this.active=true;
       }
       const m=this.magnet;
-      if(m) {
-        m.elapsed+=dt;
+      if(m && ![m.elapsed,m.amount,m.angle,m.angularVelocity,m.anchor?.u,m.anchor?.v,dt].every(Number.isFinite)) {
+        this.magnet=null; this.magnetAnchor=null;
+      } else if(m) {
+        m.elapsed+=Math.max(0,dt);
         if(m.phase==='pull') {
           m.amount=Math.min(1,m.elapsed/2);
-          const b=this.r.baseMonsterRect || this.r.monsterRect;
+          const b=this.r.monsterRect;
+          const pose=this.r.collisionPose;
           const o=this.r.muzzlePoint('magnet',this.aim);
-          const dx=o.x-b.x-b.width/2,dy=o.y-b.y-b.height/2;
+          // Use the visible pivot and the current line of pull, not the spawn position.
+          const cx=pose?.safeX ?? b.x+b.width/2,cy=pose?.safeY ?? b.y+b.height/2;
+          const dx=o.x-cx,dy=o.y-cy;
           const rx=(m.anchor.u-.5)*b.width,ry=(m.anchor.v-.5)*b.height;
           const target=magnetPullAngle(rx,ry,dx,dy,m.amount,Math.max(b.width,b.height));
           const step=Math.min(dt,.05);
           m.angularVelocity+=(target-m.angle)*36*step;
           m.angularVelocity*=Math.exp(-9*step);
-          m.angle+=m.angularVelocity*step;
+          m.angle=clamp(m.angle+m.angularVelocity*step,-1.15,1.15);
         }
         else if(m.phase==='throw' && m.elapsed>=.28) {
           m.angle=magnetFlightAngle(m,.28);
@@ -2026,7 +2072,10 @@ class WeaponSystem {
     }
     this.gasClouds = this.gasClouds.filter(g=>g.age<7.1);
     for (const f of this.portalFields) {
+      if (this.locked) { this.audio.endPortalSound(f); continue; }
       f.age += dt;
+      if (!this.locked && f.age < 5.93 && !f.collapsed) this.audio.portalSound(f);
+      else this.audio.endPortalSound(f);
       if (!this.locked && f.age >= 5.93 && !f.collapsed) {
         f.collapsed = true;
         const box = this.r.monsterRect;
@@ -2083,7 +2132,7 @@ class WeaponSystem {
     if (id === 'tap' && a.count % 3 === 0) power *= 2;
     if (id === 'sonic' && a.count % 4 === 0) power *= 3;
     const loop = ['flamethrower', 'minigun'].includes(id) && this.held;
-    if (id !== 'thunder') this.audio.play(id, id === 'minigun' ? 0.19 : 0.36, loop);
+    if (!['thunder','portal'].includes(id)) this.audio.play(id, id === 'minigun' ? 0.19 : 0.36, loop);
     const o = r.muzzlePoint(id, p), targetMark=this.aimedMark(p);
     if (id === 'sonic') {
       r.fireSonicFx(o, p, power, a.count, targetMark);
@@ -2236,9 +2285,12 @@ class WeaponSystem {
       this.r.specialImpact(id, x, y);
     if (h.dead) {
       this.locked = true;
+      this.magnet = null;
+      this.magnetAnchor = null;
       this.bullets = this.bullets.filter(b => b.id === 'airstrike' && b.age < b.duration);
       this.echoes = [];
       this.gasClouds = [];
+      for (const f of this.portalFields) this.audio.endPortalSound(f);
       this.portalFields = [];
       this.audio.stopLoops();
       this.onKill(h);
@@ -2246,7 +2298,7 @@ class WeaponSystem {
   }
 }
 
-return {WeaponSystem};})();
+return {WeaponSystem,magnetFlightAngle,magnetFloorPose,magnetRecoveryBounce};})();
 const m15=(()=>{
 const TAU = Math.PI * 2;
 const clip = (n) => Math.min(1, Math.max(0, n));
@@ -2537,6 +2589,7 @@ function poseFor(renderer, id, aim) {
 
 return {measure,arrange,poseFor};})();
 const m14=(()=>{
+const {magnetFlightAngle,magnetFloorPose,magnetRecoveryBounce}=m11;
 const { windup, renderThrow, hitBurst }=m15;
 const { measure, arrange, poseFor }=m16;
 const { BURST, FPS }=m1;
@@ -2604,19 +2657,22 @@ class SceneRenderer {
   }
   magnetAnchorAt(p) {
     const b=this.monsterRect, pose=this.collisionPose;
-    if (!b.width || !b.height || !this.opaqueAt(p.x,p.y)) return null;
+    if (!p || !b || ![p.x,p.y,b.x,b.y,b.width,b.height].every(Number.isFinite) || b.width<=0 || b.height<=0 || !this.opaqueAt(p.x,p.y)) return null;
     const {safeX,safeY,tilt,prep}=pose || {safeX:b.x+b.width/2,safeY:b.y+b.height/2,tilt:0,prep:0};
     const dx=p.x-safeX,dy=p.y-safeY;
-    return {u:(dx*Math.cos(tilt)+dy*Math.sin(tilt)-b.width*prep*.035)/(b.width*(1-.024*prep))+.5,
-      v:(-dx*Math.sin(tilt)+dy*Math.cos(tilt)-b.height*prep*.027)/(b.height*(1-.06*prep))+.5};
+    const u=(dx*Math.cos(tilt)+dy*Math.sin(tilt)-b.width*prep*.035)/(b.width*(1-.024*prep))+.5;
+    const v=(-dx*Math.sin(tilt)+dy*Math.cos(tilt)-b.height*prep*.027)/(b.height*(1-.06*prep))+.5;
+    return [u,v].every(Number.isFinite)?{u:Math.max(0,Math.min(1,u)),v:Math.max(0,Math.min(1,v))}:null;
   }
   magnetAnchorWorld(anchor) {
-    if (!anchor) return null;
+    if (!anchor || ![anchor.u,anchor.v].every(Number.isFinite)) return null;
     const b=this.monsterRect;
+    if(!b || ![b.x,b.y,b.width,b.height].every(Number.isFinite)) return null;
     const {safeX,safeY,tilt,prep}=this.collisionPose || {safeX:b.x+b.width/2,safeY:b.y+b.height/2,tilt:0,prep:0};
     const dx=b.width*((anchor.u-.5)*(1-.024*prep)+prep*.035);
     const dy=b.height*((anchor.v-.5)*(1-.06*prep)+prep*.027);
-    return {x:safeX+dx*Math.cos(tilt)-dy*Math.sin(tilt),y:safeY+dx*Math.sin(tilt)+dy*Math.cos(tilt)};
+    const x=safeX+dx*Math.cos(tilt)-dy*Math.sin(tilt),y=safeY+dx*Math.sin(tilt)+dy*Math.cos(tilt);
+    return [x,y].every(Number.isFinite)?{x,y}:null;
   }
   opaqueAt(x, y) {
     const b = this.monsterRect, im = this.collisionImage;
@@ -2960,7 +3016,8 @@ class SceneRenderer {
     this.minerRect = hero;
     const { portrait, scale } = this.view;
     this.baseMonsterRect={x,y,width,height};
-    const mag=this.weaponSystem?.magnet;
+    const rawMag=this.weaponSystem?.magnet;
+    const mag=rawMag && [rawMag.elapsed,rawMag.amount,rawMag.angle].every(Number.isFinite) && (rawMag.phase==='pull' || Number.isFinite(rawMag.from)) ? rawMag : null;
     if(mag && state.equipped==='magnet') {
       const baseX=x,baseY=y;
       const o=this.muzzlePoint('magnet',this.weaponSystem.aim || {x:cx,y:y+height/2});
@@ -2971,6 +3028,7 @@ class SceneRenderer {
       if(mag.phase==='pull'){const t=ease(mag.amount);x=baseX+(tx-baseX)*t;y=baseY+(ty-baseY)*t;}
       else if(mag.phase==='throw'){const t=Math.min(1,mag.elapsed/.28);x=baseX+(tx-baseX)*ease(mag.from);y=baseY+(ty-baseY)*ease(mag.from);x+=(wall-x)*t*t;y+=(baseY-y)*t;}
       else {const t=ease(Math.min(1,mag.elapsed/.45));x=wall+(baseX-wall)*t;y=baseY-magnetRecoveryBounce(mag.elapsed,height,mag.from);}
+      if(![x,y].every(Number.isFinite)){x=baseX;y=baseY;}
       cx=x+width/2;
     }
     // A single sprite rig: use the strongest nearby field, not additive teleportation.
@@ -3299,7 +3357,7 @@ class SceneRenderer {
     c.lineCap = 'round';
     if(id==='magnet' && sys.magnet?.phase==='pull' && sys.magnet.anchor && state.hp>0) {
       const o=this.muzzlePoint(id,aim),p=this.magnetAnchorWorld(sys.magnet.anchor);
-      for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#248aff','#75eaff','#ffffff'][j];c.lineWidth=4-j;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){const t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+(i===16?0:Math.sin(t*Math.PI)*Math.sin(i*3+this.time*25+j)*12));}c.stroke();}
+      if(p && o && [o.x,o.y].every(Number.isFinite)) for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#248aff','#75eaff','#ffffff'][j];c.lineWidth=4-j;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){const t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+(i===16?0:Math.sin(t*Math.PI)*Math.sin(i*3+this.time*25+j)*12));}c.stroke();}
     }
     if(id==='tesla' && sys.held && !sys.slot().loading && !sys.stun && !sys.locked && sys.aim && sys.aimAllowed(sys.aim)){const o=this.muzzlePoint(id,sys.aim),p=sys.aim;for(let j=0;j<3;j++){c.beginPath();c.strokeStyle=['#37bfff','#b9faff','#ffffff'][j];c.lineWidth=5-j*1.6;c.moveTo(o.x,o.y);for(let i=1;i<=16;i++){let t=i/16;c.lineTo(o.x+(p.x-o.x)*t,o.y+(p.y-o.y)*t+(i===16?0:Math.sin(i*9+this.time*80+j)*12));}c.stroke();}}
     if(id==='railgun' && sys.held && !sys.locked && !sys.stun && !sys.slot().loading && sys.infernoBeam) {
@@ -3794,7 +3852,7 @@ class UI {
         <button class="${q.got ? 'chosen' : q.ready ? 'gold' : 'closed'}" data-claim="${i}" ${q.got || !q.ready ? 'disabled' : ''}>${q.got ? 'Получено' : cash(q.amount)}</button></article>`; },
           )
           .join('') +
-        '</div><p class="footnote">Подарок дня, 3 победы, 20 сорванных атак и 3 вида оружия учитываются в общем прогрессе. Серия входов: 7 дней подряд. Награда за рейтинг — один раз.</p>';
+        '</div>';
     } else if (tab === 'rating') {
       html = `<div class="row"><b>Твои очки</b><b>${fmt(score(s))}</b></div>
         <p>Победа приносит 100 очков, босс даёт ещё 250. За полный круг — 4 000 очков.</p>
@@ -4053,7 +4111,7 @@ class YandexServices {
     return true;
   }
   async buy(id, s, save) {
-    if (!this.catalog.some((p) => p.id === id) || this.busy || ((id==='mvm3_no_ads' || id==='noads') && s.noAds) || ((id==='mvm3_no_reload' || id==='noreload') && s.noReload) || ((id==='mvm3_superpack' || id==='superpack' || id==='superupgrade') && s.superPack) || (id==='superupgrade' && !s.noAds) || (id==='superpack' && s.noAds)) return false;
+    if (!this.cloud || !this.auth || !this.pay || !this.catalog.some((p) => p.id === id) || this.busy || ((id==='mvm3_no_ads' || id==='noads') && s.noAds) || ((id==='mvm3_no_reload' || id==='noreload') && s.noReload) || ((id==='mvm3_superpack' || id==='superpack' || id==='superupgrade') && s.superPack) || (id==='superupgrade' && !s.noAds) || (id==='superpack' && s.noAds)) return false;
     this.busy = true;
     try {
       const purchase = await this.pay.purchase({ id });
@@ -4093,6 +4151,7 @@ class YandexServices {
           },
           onClose: finish,
           onError: finish,
+          onOffline: finish,
         },
       });
     } catch {
@@ -4288,10 +4347,10 @@ function showDefeat() {
   const dialog = document.createElement('dialog');
   dialog.id = 'defeat-dialog';
   dialog.setAttribute('aria-labelledby', 'defeat-title');
-  dialog.innerHTML = `<h2 id="defeat-title">ВЫ ПРОИГРАЛИ!</h2>
+  dialog.innerHTML = `<h2 id="defeat-title">Вы проиграли</h2>
     <button id="defeat-revive" disabled>Продолжить за рекламу</button>
     <button id="defeat-restart">Начать с первого уровня</button>
-    <p>Ваши покупки, монеты и улучшения сохранятся</p>`;
+    <p class="defeat-preserved">Ваши покупки, монеты и улучшения сохранятся</p>`;
   const revive = dialog.querySelector('#defeat-revive');
   const restart = dialog.querySelector('#defeat-restart');
   const status = document.createElement('p');
@@ -4299,7 +4358,6 @@ function showDefeat() {
   dialog.append(status);
   const available = typeof net.sdk?.adv?.showRewardedVideo === 'function';
   revive.disabled = !available;
-  if (!available) status.textContent = 'Реклама сейчас недоступна';
   let pending = false;
   revive.addEventListener('click', () => {
     if (pending || !g.defeated || !available) return;
@@ -4362,7 +4420,7 @@ function showDefeat() {
   dialog.showModal();
 }
 const diagnostics = (() => {
-  if (new URLSearchParams(location.search).get('debug') !== '1') return null;
+  if (!['localhost', '127.0.0.1', ''].includes(location.hostname) || new URLSearchParams(location.search).get('debug') !== '1') return null;
   let frames = 0, since = performance.now(), fps = 0, errors = 0;
   const panel = document.createElement('pre');
   panel.setAttribute('aria-hidden', 'true');

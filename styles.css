@@ -2132,7 +2132,7 @@ button.selected:not(:disabled),
 
 /* 3.5.17: premium superpack, scoped to the donation bundle only. */
 #panel .donation-grid .donation-card.donation-bundle {
-  background: linear-gradient(180deg, #a65b27 0%, #824019 55%, #663014 100%);
+  background: linear-gradient(180deg, #ffe17b 0%, #ffc04a 52%, #f49a24 100%);
   color: #fff;
   border-color: #65300f;
   box-shadow: 0 .25em 0 #51260e;
@@ -2150,12 +2150,60 @@ button.selected:not(:disabled),
   text-shadow: none;
 }
 
-#defeat-dialog { box-sizing:border-box; width:min(90vw, 440px); max-height:90vh; overflow:auto; background:#f3e3bf; color:#684727; border:3px solid #98632d; border-radius:16px; padding:24px; text-align:center; }
-#defeat-dialog::backdrop { background:rgba(0,0,0,.72); }
-#defeat-dialog h2 { color:#8f3024; margin:0 0 20px; }
-#defeat-dialog button { display:block; width:100%; margin:12px 0; padding:14px; border:1px solid #98632d; border-radius:8px; background:#e8b341; color:#573618; font:inherit; font-weight:bold; }
-#defeat-dialog #defeat-restart { background:#87542c; color:white; }
-#defeat-dialog p { font-size:.9em; }
+#defeat-dialog {
+  box-sizing: border-box;
+  width: min(94vw, 460px);
+  max-height: 90vh;
+  overflow: auto;
+  background: linear-gradient(180deg, #fff7de, #efd9ad);
+  color: var(--ink);
+  border: 3px solid var(--rim);
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 3px #fffaf0, 0 6px 0 #442711, 0 12px 30px #0006;
+  padding: 24px;
+  text-align: center;
+  font-size: clamp(14px, 2.4vw, 18px);
+}
+#defeat-dialog::backdrop { background: rgba(38,27,34,.78); }
+#defeat-dialog h2 {
+  color: #8f3024;
+  font: 400 clamp(22px, 5vw, 32px) Rubik, sans-serif;
+  margin: 0 0 18px;
+  text-shadow: 0 2px #fffaf0;
+}
+#defeat-dialog button {
+  display: flex;
+  width: 100%;
+  margin: 12px 0;
+  padding: 14px 10px;
+  border: 2px solid var(--rim);
+  border-radius: 11px;
+  background: #e8b341;
+  color: #573618;
+  font: 400 1em Rubik, sans-serif;
+}
+#defeat-dialog #defeat-revive {
+  background: linear-gradient(180deg, #ffe17b 0%, #ffc04a 52%, #f49a24 100%);
+  border-color: #85451b;
+  box-shadow: 0 .25em 0 #a75b19;
+}
+#defeat-dialog #defeat-restart {
+  background: linear-gradient(180deg, #a87340, #87542c);
+  color: #fff7de;
+  box-shadow: inset 0 -4px #70401f, 0 3px #442711;
+  text-shadow: 0 1px 2px #442711;
+}
+#defeat-dialog button:focus-visible { outline: 3px solid #a75b19; outline-offset: 3px; }
+#defeat-dialog p { font-size: .9em; margin: 12px 0 0; }
+#defeat-dialog p:empty { display: none; }
+#defeat-dialog .defeat-preserved {
+  font-size: clamp(8px, 2.45vw, 12px);
+  white-space: nowrap;
+  letter-spacing: -.015em;
+}
+@media (max-width: 280px) {
+  #defeat-dialog .defeat-preserved { white-space: normal; }
+}
 
 /* 3.5.17: keep modal controls reachable on narrow and short viewports. */
 #panel, #defeat-dialog { box-sizing: border-box; }
@@ -2178,3 +2226,46 @@ button.selected:not(:disabled),
   #defeat-dialog button { margin: 6px 0; padding: 8px; }
   #defeat-dialog p { margin: 6px 0; }
 }
+
+/* 3.5.19: keep the premium magnet alone in a centered final row. */
+#panel .armory { --armory-columns: 5; }
+@media (max-width: 640px) { #panel .armory { --armory-columns: 4; } }
+@media (max-width: 492px) { #panel .armory { --armory-columns: 3; } }
+@media (max-width: 354px) { #panel .armory { --armory-columns: 2; } }
+@media (max-height: 500px) and (min-width: 530px) { #panel .armory { --armory-columns: 5; } }
+#panel .armory > #card-magnet {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: calc((100% - (var(--armory-columns) - 1) * var(--sp)) / var(--armory-columns));
+}
+
+/* 3.5.19: use the Herobrine premium palette for the magnet card. */
+#panel .armory > #card-magnet {
+  background: linear-gradient(180deg, #ffe17b 0%, #ffc04a 52%, #f49a24 100%);
+  color: #fff;
+  text-shadow: 0 1px 2px #67300c, 0 2px 0 #85451b;
+  border-color: #85451b;
+  box-shadow: 0 .25em 0 #a75b19;
+}
+#panel .armory > #card-magnet > small,
+#panel .armory > #card-magnet > b {
+  color: #fff;
+}
+#panel .armory > #card-magnet > button {
+  color: #fff;
+  text-shadow: 0 1px 2px #67300c;
+}
+
+/* 3.5.19: keep final-row tile padding proportional to its own track. */
+#panel .armory > #card-magnet {
+  padding: calc(5% / var(--armory-columns)) calc(3% / var(--armory-columns)) calc(7% / var(--armory-columns));
+}
+@media (max-width: 640px) {
+  #panel .armory > #card-magnet { padding-bottom: calc(8% / var(--armory-columns)); }
+}
+#panel .armory > #card-magnet.using {
+  border-color: #76a824;
+  box-shadow: inset 0 0 0 2px #76a824, 0 .25em 0 #a75b19;
+}
+#panel .armory > #card-magnet > button { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+#defeat-dialog .defeat-preserved { font-size: clamp(8px, 2.25vw, 12px); }
