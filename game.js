@@ -4170,7 +4170,7 @@ class UI {
   }
 }
 
-return {UI,$};})();
+return {UI,$,localizeUiTree};})();
 const m20=(()=>{
 const board = 'mvm_points_v3';
 const cloudKey = 'mvm3_progress';
@@ -4408,7 +4408,7 @@ const { minerAtStage }=m10;
 const { WeaponSystem }=m11;
 const { WEAPONS, weaponById, NUKE }=m5;
 const { SceneRenderer }=m14;
-const { UI, $ }=m18;
+const { UI, $, localizeUiTree }=m18;
 const { YandexServices }=m19;
 
 const net = new YandexServices(),
@@ -4851,23 +4851,29 @@ function wire() {
     pause();
   };
 }
+function splashProgress(value) {
+  $('splash-percent').textContent = value + '%';
+  $('splash-progress').value = value;
+}
 async function boot() {
   const fontsReady = Promise.race([document.fonts?.ready || Promise.resolve(), new Promise(r => setTimeout(r, 2000))]);
   preload(0);
   assets.loadWeapon('tap');
-  $('splash').querySelector('span').textContent = i18n.t('ui.en17.89');
+  splashProgress(10);
   await net.init(pause);
   localizeUiTree(document.body);
-  $('splash').querySelector('span').textContent = i18n.t('ui.en17.90');
+  splashProgress(35);
   g.s = g.main = m8.unlock(await save.load());
   audio.setEnabled(g.main.sound);
-  $('splash').querySelector('span').textContent = i18n.t('ui.en17.91');
+  splashProgress(55);
 
   today(g.main, day(net.now()));
   await Promise.all([loadStage(), fontsReady]);
+  splashProgress(85);
   render.resize();
   persist(false);
   wire();
+  splashProgress(100);
   $('splash').hidden = true;
   g.started = true;
   g.startedAt = Date.now();
@@ -4891,7 +4897,9 @@ async function boot() {
 }
 boot().catch((err) => {
   console.error(err);
-  $('splash').querySelector('span').textContent = i18n.t('ui.en17.94') + (err?.message || String(err));
+  const status = $('splash').querySelector('span');
+  status.hidden = false;
+  status.textContent = i18n.t('ui.en17.94') + (err?.message || String(err));
 });
 
 return {};})();

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>Майнеры против монстров</title><link rel="icon" href="assets/favicon.png"><link rel="stylesheet" href="styles.css?v=3.5.19-test">
+<title>Майнеры против монстров</title><link rel="icon" href="assets/favicon.png"><link rel="stylesheet" href="styles.css?v=3.5.20-fix2">
 <link rel="preload" href="assets/fonts/rubik-one.woff2" as="font" type="font/woff2" crossorigin>
 </head><body>
 <svg style="position:absolute;width:0;height:0" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -37,14 +37,16 @@
  <header><h1 id="heading"></h1><div class="money"><img src="assets/ui/coin.webp" alt="Монеты"><span id="wallet"></span></div><button id="close" aria-label="Закрыть">×</button></header>
  <div id="tabs"></div><div id="content"></div></article></section>
 <div id="toast" hidden></div>
-<div id="splash"><img src="assets/ui/diamond-sword.webp" alt=""><b>Майнеры против монстров</b><span>Загружаем шахту…</span></div>
+<div id="splash"><b id="splash-percent">0%</b><progress id="splash-progress" max="100" value="0" aria-labelledby="splash-percent"></progress><span hidden role="alert"></span></div>
 <script>
 (function(){
- var show=function(message){var el=document.querySelector('#splash span');if(el&&!document.getElementById('splash').hidden)el.textContent=message;};
- window.addEventListener('error',function(e){if(e.message)show('Ошибка запуска: '+e.message);else if(e.target&&e.target.id==='game-script')show('Не удалось загрузить game.js');},true);
- window.addEventListener('unhandledrejection',function(e){show('Ошибка запуска: '+String(e.reason));});
- setTimeout(function(){var el=document.querySelector('#splash span');if(el&&!document.getElementById('splash').hidden)show('Загрузка затянулась: '+el.textContent);},45000);
+ var messages={ru:['Ошибка запуска: ','Не удалось загрузить game.js','Загрузка затянулась'],en:['Startup error: ','Could not load game.js','Loading is taking longer'],tr:['Başlatma hatası: ','game.js yüklenemedi','Yükleme uzadı']};
+ var msg=function(i){return (messages[document.documentElement.lang]||messages.en)[i];};
+ var show=function(message){var el=document.querySelector('#splash span');if(el&&!document.getElementById('splash').hidden){el.hidden=false;el.textContent=message;}};
+ window.addEventListener('error',function(e){if(e.message)show(msg(0)+e.message);else if(e.target&&e.target.id==='game-script')show(msg(1));},true);
+ window.addEventListener('unhandledrejection',function(e){show(msg(0)+String(e.reason));});
+ setTimeout(function(){var el=document.querySelector('#splash span');if(el&&el.hidden)show(msg(2));},45000);
 })();
 </script>
-<script id="game-script" defer src="game.js?v=3.5.19-test"></script>
+<script id="game-script" defer src="game.js?v=3.5.20-fix2"></script>
 </body></html>
